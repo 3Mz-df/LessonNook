@@ -1,3 +1,5 @@
+export type PlatformRole = 'ADMIN' | 'CREATOR' | 'LEARNER';
+
 /** 与后端 SysUser 对应；密码只用于提交，接口不会返回密码。 */
 export interface SystemUser {
   id: number;
@@ -5,6 +7,7 @@ export interface SystemUser {
   nickname: string | null;
   realName: string | null;
   userType: number | null;
+  platformRole: PlatformRole;
   institutionId: number | null;
   phone: string | null;
   email: string | null;

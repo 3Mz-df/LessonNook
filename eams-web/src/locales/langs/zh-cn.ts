@@ -1,6 +1,12 @@
+import { BRAND_NAME } from '@/constants/brand';
+
+const brandSubtitle = '创作者授课平台';
+
 const local: App.I18n.Schema = {
   system: {
-    title: 'EAMS 教培管理系统',
+    title: `${BRAND_NAME} · ${brandSubtitle}`,
+    brandName: BRAND_NAME,
+    brandSubtitle,
     updateTitle: '系统版本更新通知',
     updateContent: '检测到系统有新版本发布，是否立即刷新页面？',
     updateConfirm: '立即刷新',
@@ -226,6 +232,7 @@ const local: App.I18n.Schema = {
     500: '服务器错误',
     'iframe-page': '外链页面',
     home: '首页',
+    'creator-review': '创作者审核',
     course: '课程管理',
     package: '课程套餐',
     user: '用户管理'

@@ -21,6 +21,7 @@ export const views: Record<LastLevelRouteKey, RouteComponent | (() => Promise<Ro
   "iframe-page": () => import("@/views/_builtin/iframe-page/[url].vue"),
   login: () => import("@/views/_builtin/login/index.vue"),
   course: () => import("@/views/course/index.vue"),
+  "creator-review": () => import("@/views/creator-review/index.vue"),
   home: () => import("@/views/home/index.vue"),
   package: () => import("@/views/package/index.vue"),
   user: () => import("@/views/user/index.vue"),

@@ -1,5 +1,6 @@
 package com.eams.common.context;
 
+import com.eams.common.enums.PlatformRole;
 import com.eams.common.enums.ResultCode;
 import com.eams.common.exception.BizException;
 import lombok.Data;
@@ -38,6 +39,14 @@ public final class UserContext {
         return user;
     }
 
+    public static UserInfo requirePlatformAdmin() {
+        UserInfo user = requireLogin();
+        if (user.getPlatformRole() != PlatformRole.ADMIN) {
+            throw new BizException(ResultCode.FORBIDDEN);
+        }
+        return user;
+    }
+
     //清空 请求结束时调用
     public static void remove(){
         USER_HOLDER.remove();
@@ -51,5 +60,6 @@ public final class UserContext {
         private String realName; //真实姓名
         private Integer userType; //用户类型（1 2 3 4）
         private Long institutionId; //所属机构ID（给B端用）
+        private PlatformRole platformRole; // 每次请求从数据库读取
     }
 }

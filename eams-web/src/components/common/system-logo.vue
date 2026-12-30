@@ -1,6 +1,9 @@
+<script setup lang="ts">
+import { BRAND_NAME } from '@/constants/brand';
+</script>
+
 <template>
-  <!-- 菜单与登录页共用同一个 EAMS 图标。 -->
-  <div class="app-logo" role="img" aria-label="EAMS">
+  <div class="app-logo" role="img" :aria-label="BRAND_NAME">
     <SvgIcon local-icon="logo" class="size-full" />
   </div>
 </template>

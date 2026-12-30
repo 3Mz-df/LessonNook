@@ -4,15 +4,18 @@ import { useDateFormat, useIntervalFn, useNow } from '@vueuse/core';
 import { displayText, formatDateTime, userStatusText } from '@/utils/eams';
 import { fetchCoursePage, fetchCurrentUser, fetchPackagePage, fetchUserPage } from '@/service/api';
 import type { SystemUser } from '@/service/api';
+import { $t } from '@/locales';
 import { useAppStore } from '@/store/modules/app';
 import { useAuthStore } from '@/store/modules/auth';
 import { useRouterPush } from '@/hooks/common/router';
 import inkLandscape from '@/assets/imgs/eams-ink-landscape.png';
+import AccountHome from './modules/account-home.vue';
 
 defineOptions({ name: 'Home' });
 
 const authStore = useAuthStore();
 const appStore = useAppStore();
+const isAdmin = computed(() => authStore.userInfo.roles.includes('ADMIN'));
 const { routerPushByKey } = useRouterPush();
 const loading = ref(false);
 const currentUser = shallowRef<SystemUser | null>(null);
@@ -25,7 +28,7 @@ const now = useNow({ scheduler: update => useIntervalFn(update, 1000) });
 const currentTime = useDateFormat(now, 'HH:mm:ss');
 
 async function refresh() {
-  if (loading.value) return;
+  if (!isAdmin.value || loading.value) return;
   loading.value = true;
   try {
     const [user, users, courses, packages] = await Promise.all([
@@ -59,11 +62,12 @@ onMounted(refresh);
 </script>
 
 <template>
-  <div class="workspace">
+  <AccountHome v-if="!isAdmin" />
+  <div v-else class="workspace">
     <div class="workspace-heading">
       <div>
-        <p class="workspace-eyebrow">EAMS · 教培管理</p>
-        <h1>教务工作台</h1>
+        <p class="workspace-eyebrow">{{ $t('system.title') }}</p>
+        <h1>管理工作台</h1>
       </div>
       <NButton :loading="loading" @click="refresh">
         <template #icon><SvgIcon icon="lucide:refresh-cw" /></template>
@@ -71,10 +75,10 @@ onMounted(refresh);
       </NButton>
     </div>
 
-    <section class="welcome-panel" aria-label="欢迎进入教培管理工作台">
+    <section class="welcome-panel" aria-labelledby="workspace-greeting">
       <img :src="inkLandscape" class="welcome-landscape" alt="" aria-hidden="true" />
       <div class="welcome-content">
-        <h2>你好，{{ displayName }}</h2>
+        <h2 id="workspace-greeting">你好，{{ displayName }}</h2>
       </div>
       <time class="welcome-clock" :datetime="currentTime">{{ currentTime }}</time>
     </section>

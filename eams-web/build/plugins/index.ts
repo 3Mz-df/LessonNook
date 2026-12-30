@@ -13,7 +13,7 @@ export function setupVitePlugins(viteEnv: Env.ImportMeta, buildTime: string) {
   const plugins: PluginOption = [
     vue(),
     vueJsx(),
-    setupDevtoolsPlugin(viteEnv),
+    viteEnv.VITE_DEVTOOLS_ENABLED === 'Y' ? setupDevtoolsPlugin(viteEnv) : null,
     setupElegantRouter(),
     setupUnocss(viteEnv),
     ...setupUnplugin(viteEnv),

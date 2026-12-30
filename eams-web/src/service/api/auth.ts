@@ -2,14 +2,25 @@ import { request } from '../request';
 import type { RequestResult } from '../request/eams';
 import { fetchCurrentUser } from './user';
 
+export type LoginMode = 'user' | 'admin';
+
+export function fetchRegister(username: string, password: string) {
+  return request<void>({ url: '/system/user/register', method: 'post', data: { username, password } });
+}
+
 /** 后端返回 JWT 字符串，将它转换成登录状态使用的对象。 */
-export async function fetchLogin(username: string, password: string): Promise<RequestResult<Api.Auth.LoginToken>> {
-  const result = await request<string>({ url: '/system/user/login', method: 'post', data: { username, password } });
+export async function fetchLogin(
+  username: string,
+  password: string,
+  mode: LoginMode
+): Promise<RequestResult<Api.Auth.LoginToken>> {
+  const url = mode === 'admin' ? '/system/user/admin-login' : '/system/user/login';
+  const result = await request<string>({ url, method: 'post', data: { username, password } });
   if (result.error !== null) return result;
   return { data: { token: result.data }, error: null };
 }
 
-/** 将真实用户映射到模板需要的用户信息，不把 userType 擅自解释为角色。 */
+/** 根据后端保存的平台角色生成账号菜单权限。 */
 export async function fetchGetUserInfo(): Promise<RequestResult<Api.Auth.UserInfo>> {
   const result = await fetchCurrentUser();
   if (result.error !== null) return result;
@@ -19,7 +30,7 @@ export async function fetchGetUserInfo(): Promise<RequestResult<Api.Auth.UserInf
     data: {
       userId: String(result.data.id),
       userName: result.data.username,
-      roles: [],
+      roles: [result.data.platformRole],
       buttons: []
     },
     error: null

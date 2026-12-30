@@ -11,7 +11,7 @@ import com.eams.course.entity.EduPackageCourse;
 import com.eams.course.enums.PackageStatus;
 import com.eams.course.mapper.EduCourseMapper;
 import com.eams.course.mapper.EduPackageCourseMapper;
-import com.eams.course.mapper.EduPackageMapper;
+import com.eams.course.security.CourseContentAccess;
 import com.eams.course.service.EduPackageCourseService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -26,13 +27,12 @@ import java.util.Set;
  */
 @Service
 public class EduPackageCourseServiceImpl extends ServiceImpl<EduPackageCourseMapper, EduPackageCourse> implements EduPackageCourseService {
-    //用于查询套餐
-    private final EduPackageMapper eduPackageMapper;
+    private final CourseContentAccess contentAccess;
     //用于查询课程
     private final EduCourseMapper eduCourseMapper;
     //注入mapper对象
-    public EduPackageCourseServiceImpl(EduPackageMapper eduPackageMapper, EduCourseMapper eduCourseMapper) {
-        this.eduPackageMapper = eduPackageMapper;
+    public EduPackageCourseServiceImpl(CourseContentAccess contentAccess, EduCourseMapper eduCourseMapper) {
+        this.contentAccess = contentAccess;
         this.eduCourseMapper = eduCourseMapper;
     }
 
@@ -47,9 +47,7 @@ public class EduPackageCourseServiceImpl extends ServiceImpl<EduPackageCourseMap
         if (packageId == null || packageId <= 0) {
             throw new BizException(ResultCode.VALIDATE_FAILED, "套餐id必须是正数");
         }
-        if (eduPackageMapper.selectById(packageId) == null) {
-            throw new BizException(ResultCode.NOT_FOUND, "套餐不存在");
-        }
+        EduPackage coursePackage = contentAccess.requirePackage(packageId);
 
         // 中间表只记录关联，先查出这个套餐的课程 ID。
         List<EduPackageCourse> relations = this.list(new LambdaQueryWrapper<EduPackageCourse>()
@@ -64,9 +62,14 @@ public class EduPackageCourseServiceImpl extends ServiceImpl<EduPackageCourseMap
         }
 
         // 按课程 ID 批量查询详情，让返回顺序保持一致。
-        return eduCourseMapper.selectList(new LambdaQueryWrapper<EduCourse>()
+        LambdaQueryWrapper<EduCourse> courses = new LambdaQueryWrapper<EduCourse>()
                 .in(EduCourse::getId, courseIds)
-                .orderByAsc(EduCourse::getId));
+                .orderByAsc(EduCourse::getId);
+        // 即便遇到旧数据中的不一致关联，也不返回其他作者的课程。
+        Long owner = coursePackage.getOwnerUserId();
+        courses.isNull(owner == null, EduCourse::getOwnerUserId)
+                .eq(owner != null, EduCourse::getOwnerUserId, owner);
+        return eduCourseMapper.selectList(courses);
     }
 
     /**
@@ -85,16 +88,7 @@ public class EduPackageCourseServiceImpl extends ServiceImpl<EduPackageCourseMap
         if (packageCourseUpdateDTO == null || packageCourseUpdateDTO.getCourseIds() == null){
             throw new BizException(ResultCode.VALIDATE_FAILED, "课程id列表必须传入");
         }
-        //根据套餐id查询套餐表 加锁
-        EduPackage eduPackage = eduPackageMapper.selectOne(
-                new LambdaQueryWrapper<EduPackage>()
-                        .eq(EduPackage::getId, packageId)
-                        .last("FOR UPDATE")
-        );
-        //套餐不存在，停止后续操作
-        if (eduPackage == null) {
-            throw new BizException(ResultCode.NOT_FOUND,"套餐不存在");
-        }
+        EduPackage eduPackage = contentAccess.lockOwnedPackage(packageId);
         //读取套餐当前状态
         Integer currentStatus = eduPackage.getStatus();
         if (currentStatus == null) {
@@ -118,10 +112,19 @@ public class EduPackageCourseServiceImpl extends ServiceImpl<EduPackageCourseMap
         }
         //有课程id时，批量查询课程表
         if (!uniqueCourseIds.isEmpty()) {
-            List<EduCourse> course = eduCourseMapper.selectBatchIds(uniqueCourseIds);
-            //查到课程比请求的id少，则课程不存在
-            if (course.size() != uniqueCourseIds.size()) {
+            // 先锁套餐，再锁课程。与分配课程归属时的加锁顺序一致。
+            List<EduCourse> courses = eduCourseMapper.selectList(new LambdaQueryWrapper<EduCourse>()
+                    .select(EduCourse::getId, EduCourse::getOwnerUserId)
+                    .in(EduCourse::getId, uniqueCourseIds)
+                    .orderByAsc(EduCourse::getId)
+                    .last("FOR UPDATE"));
+            if (courses.size() != uniqueCourseIds.size()) {
                 throw new BizException(ResultCode.NOT_FOUND, "部分课程不存在");
+            }
+            for (EduCourse course : courses) {
+                if (!Objects.equals(eduPackage.getOwnerUserId(), course.getOwnerUserId())) {
+                    throw new BizException(ResultCode.FORBIDDEN, "套餐只能关联同一所有者的课程");
+                }
             }
         }
             //只删除当前套餐的旧关联

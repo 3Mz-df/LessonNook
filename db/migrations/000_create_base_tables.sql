@@ -1,0 +1,49 @@
+-- 在空数据库中创建基础表，随后依次执行 001 至 004。
+CREATE TABLE IF NOT EXISTS sys_user (
+    id BIGINT NOT NULL AUTO_INCREMENT COMMENT '用户 ID',
+    username VARCHAR(50) NOT NULL COMMENT '用户名',
+    nickname VARCHAR(50) NULL COMMENT '昵称',
+    create_time DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    password VARCHAR(100) NULL COMMENT '密码散列',
+    real_name VARCHAR(50) NULL COMMENT '真实姓名',
+    user_type TINYINT NULL COMMENT '原有用户类型',
+    institution_id BIGINT NULL COMMENT '所属机构',
+    phone VARCHAR(20) NULL COMMENT '手机号',
+    email VARCHAR(100) NULL COMMENT '邮箱',
+    avatar VARCHAR(255) NULL COMMENT '头像地址',
+    status TINYINT DEFAULT 1 COMMENT '1 启用，0 停用',
+    PRIMARY KEY (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='系统用户表';
+
+CREATE TABLE IF NOT EXISTS edu_course (
+    id BIGINT NOT NULL AUTO_INCREMENT COMMENT '课程 ID',
+    course_name VARCHAR(100) NOT NULL COMMENT '课程名称',
+    description VARCHAR(1000) NULL COMMENT '课程简介',
+    status TINYINT NOT NULL DEFAULT 0 COMMENT '0 草稿，1 上架，2 下架',
+    create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    update_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+    PRIMARY KEY (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='课程基础信息表';
+
+CREATE TABLE IF NOT EXISTS edu_package (
+    id BIGINT NOT NULL AUTO_INCREMENT COMMENT '套餐 ID',
+    package_name VARCHAR(100) NOT NULL COMMENT '套餐名称',
+    description VARCHAR(1000) NOT NULL COMMENT '套餐简介',
+    price DECIMAL(10,2) NOT NULL DEFAULT 0.00 COMMENT '套餐价格',
+    status TINYINT NOT NULL DEFAULT 0 COMMENT '0 草稿，1 上架，2 下架',
+    create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    update_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+    PRIMARY KEY (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='课程套餐表';
+
+CREATE TABLE IF NOT EXISTS edu_package_course (
+    id BIGINT NOT NULL AUTO_INCREMENT COMMENT '关联记录 ID',
+    package_id BIGINT NOT NULL COMMENT '套餐 ID',
+    course_id BIGINT NOT NULL COMMENT '课程 ID',
+    create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_package_course (package_id, course_id),
+    KEY idx_course_id (course_id),
+    CONSTRAINT fk_package_course_course FOREIGN KEY (course_id) REFERENCES edu_course (id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+    CONSTRAINT fk_package_course_package FOREIGN KEY (package_id) REFERENCES edu_package (id) ON DELETE RESTRICT ON UPDATE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='套餐课程关联表';

@@ -208,6 +208,15 @@ export const useRouteStore = defineStore(SetupStoreId.Route, () => {
     setIsInitAuthRoute(true);
   }
 
+  /** 审核通过后用最新角色重建菜单，保留当前会话。 */
+  function refreshStaticAuthRoutes() {
+    if (authRouteMode.value !== 'static' || !isInitAuthRoute.value) return;
+
+    authRoutes.value = [];
+    initStaticAuthRoute();
+    tabStore.initHomeTab();
+  }
+
   /** Init dynamic auth route */
   async function initDynamicAuthRoute() {
     const { data, error } = await fetchGetUserRoutes();
@@ -339,6 +348,7 @@ export const useRouteStore = defineStore(SetupStoreId.Route, () => {
     initConstantRoute,
     isInitConstantRoute,
     initAuthRoute,
+    refreshStaticAuthRoutes,
     isInitAuthRoute,
     setIsInitAuthRoute,
     getIsAuthRouteExist,

@@ -3,7 +3,10 @@ package com.eams.system.controller;
 import com.eams.common.api.PageResult;
 import com.eams.common.api.Result;
 import com.eams.common.context.UserContext;
+import com.eams.common.enums.PlatformRole;
 import com.eams.system.dto.LoginDTO;
+import com.eams.system.dto.RegisterDTO;
+import com.eams.system.dto.UserPlatformRoleDTO;
 import com.eams.system.entity.SysUser;
 import com.eams.system.service.SysUserService;
 import jakarta.validation.Valid;
@@ -49,17 +52,20 @@ public class UserController{
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) Integer userType,
             @RequestParam(required = false) Integer status){
+        UserContext.requirePlatformAdmin();
         return Result.success(sysUserService.pageQuery(pageNum, pageSize, keyword, userType, status));
     }
     // 查单个用户：id 写在 URL 里，比如 GET /system/user/3
     @GetMapping("/{id}")
     public Result<SysUser> get(@PathVariable Long id){
+        UserContext.requirePlatformAdmin();
         return Result.success(sysUserService.getById(id));
     }
 
     //新增用户
     @PostMapping
     public Result<Long> add(@Valid @RequestBody SysUser user){
+        UserContext.requirePlatformAdmin();
         sysUserService.addUser(user);
         return Result.success(user.getId());
     }
@@ -67,6 +73,7 @@ public class UserController{
     //修改用户
     @PutMapping
     public Result<Void> update(@Valid @RequestBody SysUser user){
+        UserContext.requirePlatformAdmin();
         sysUserService.updateUser(user);
         return Result.success();
     }
@@ -74,14 +81,34 @@ public class UserController{
     //删除用户
     @DeleteMapping("/{id}")
     public Result<Void> delete(@PathVariable Long id){
-        sysUserService.removeById(id);
+        UserContext.requirePlatformAdmin();
+        sysUserService.deleteUser(id);
+        return Result.success();
+    }
+
+    // 审批开通创作者，账号管理接口保留撤销资格的能力。
+    @PutMapping("/{id}/platform-role")
+    public Result<Void> changePlatformRole(@PathVariable Long id, @Valid @RequestBody UserPlatformRoleDTO input) {
+        UserContext.requirePlatformAdmin();
+        sysUserService.changePlatformRole(id, PlatformRole.valueOf(input.platformRole()));
         return Result.success();
     }
 
     //登录
     @PostMapping("/login")
     public Result<String> login(@Valid @RequestBody LoginDTO loginDTO) {
-        return Result.success(sysUserService.login(loginDTO));
+        return Result.success(sysUserService.login(loginDTO, false));
+    }
+
+    @PostMapping("/admin-login")
+    public Result<String> adminLogin(@Valid @RequestBody LoginDTO loginDTO) {
+        return Result.success(sysUserService.login(loginDTO, true));
+    }
+
+    @PostMapping("/register")
+    public Result<Void> register(@Valid @RequestBody RegisterDTO input) {
+        sysUserService.register(input);
+        return Result.success();
     }
 
     //获取当前登录用户信息（用userId查完整用户信息返回）

@@ -4,6 +4,7 @@ import jakarta.validation.constraints.*;
 import lombok.Data;
 
 import java.math.BigDecimal;
+import java.util.List;
 
 /**
  * 修改课程套餐的请求参数
@@ -26,4 +27,6 @@ public class PackageUpdateDTO {
     @DecimalMin(value = "0.00", message = "套餐价格不能小于0")
     @Digits(integer = 8, fraction = 2, message = "套餐价格整数部分不能超过8位，小数部分不能超过2位")
     private BigDecimal price;
+    // 不传或传 null 保留原关联，传空列表清空关联。
+    private List<@NotNull(message = "课程ID不能为空") @Positive(message = "课程ID必须大于0") Long> courseIds;
 }

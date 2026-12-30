@@ -26,7 +26,8 @@ export function createEamsClient(options: ClientOptions) {
 
     function fail(message: string, unauthorized = false): RequestResult<T> {
       // 登录输错密码时只显示提示；其他接口的 401 才清理登录状态。
-      if (unauthorized && config.url !== '/system/user/login' && options.getToken?.() === token) {
+      const isLogin = config.url === '/system/user/login' || config.url === '/system/user/admin-login';
+      if (unauthorized && !isLogin && options.getToken?.() === token) {
         void options.onUnauthorized?.();
       }
       options.onError?.(message);

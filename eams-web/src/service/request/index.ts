@@ -23,3 +23,6 @@ export const request = createEamsClient({ ...options, baseURL });
 
 /** 课程服务：开发时经 Vite 代理转发至 8085。 */
 export const courseRequest = createEamsClient({ ...options, baseURL: otherBaseURL.eams });
+
+/** 学员端访问公开套餐，使用无需登录的请求。 */
+export const catalogRequest = createEamsClient({ baseURL: otherBaseURL.eams });

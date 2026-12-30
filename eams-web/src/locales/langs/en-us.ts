@@ -1,6 +1,12 @@
+import { BRAND_NAME } from '@/constants/brand';
+
+const brandSubtitle = 'Course Platform for Creators';
+
 const local: App.I18n.Schema = {
   system: {
-    title: 'EAMS Education Management',
+    title: `${BRAND_NAME} · ${brandSubtitle}`,
+    brandName: BRAND_NAME,
+    brandSubtitle,
     updateTitle: 'System Version Update Notification',
     updateContent: 'A new version of the system has been detected. Do you want to refresh the page immediately?',
     updateConfirm: 'Refresh immediately',
@@ -230,6 +236,7 @@ const local: App.I18n.Schema = {
     500: 'Server Error',
     'iframe-page': 'Iframe',
     home: 'Home',
+    'creator-review': 'Creator Applications',
     course: 'Course Management',
     package: 'Course Packages',
     user: 'User Management'

@@ -47,7 +47,20 @@ export const generatedRoutes: GeneratedRoute[] = [
       title: 'course',
       i18nKey: 'route.course',
       icon: 'mdi:book-open-page-variant-outline',
-      order: 3
+      order: 4,
+      roles: ['ADMIN', 'CREATOR']
+    }
+  },
+  {
+    name: 'creator-review',
+    path: '/creator-review',
+    component: 'layout.base$view.creator-review',
+    meta: {
+      title: 'creator-review',
+      i18nKey: 'route.creator-review',
+      icon: 'mdi:clipboard-check-outline',
+      order: 3,
+      roles: ['ADMIN']
     }
   },
   {
@@ -76,7 +89,7 @@ export const generatedRoutes: GeneratedRoute[] = [
   },
   {
     name: 'login',
-    path: '/login/:module(pwd-login|code-login|register|reset-pwd|bind-wechat)?',
+    path: '/login/:module(pwd-login|admin-login|register|code-login|reset-pwd|bind-wechat)?',
     component: 'layout.blank$view.login',
     props: true,
     meta: {
@@ -94,7 +107,8 @@ export const generatedRoutes: GeneratedRoute[] = [
       title: 'package',
       i18nKey: 'route.package',
       icon: 'mdi:package-variant-closed',
-      order: 4
+      order: 5,
+      roles: ['ADMIN', 'CREATOR']
     }
   },
   {
@@ -105,7 +119,8 @@ export const generatedRoutes: GeneratedRoute[] = [
       title: 'user',
       i18nKey: 'route.user',
       icon: 'mdi:account-group-outline',
-      order: 2
+      order: 2,
+      roles: ['ADMIN']
     }
   }
 ];

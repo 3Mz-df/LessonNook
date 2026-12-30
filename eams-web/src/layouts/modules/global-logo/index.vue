@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { computed } from 'vue';
 import { $t } from '@/locales';
 
 defineOptions({
@@ -14,8 +13,6 @@ interface Props {
 withDefaults(defineProps<Props>(), {
   showTitle: true
 });
-
-const brandTitle = computed(() => $t('system.title').replace(/^EAMS\s*/i, ''));
 </script>
 
 <template>
@@ -25,10 +22,10 @@ const brandTitle = computed(() => $t('system.title').replace(/^EAMS\s*/i, ''));
     :class="{ 'brand-lockup--compact': !showTitle }"
     :aria-label="$t('system.title')"
   >
-    <SystemLogo class="brand-lockup__mark" />
+    <SystemLogo class="brand-lockup__mark" aria-hidden="true" />
     <div v-show="showTitle" class="brand-lockup__type">
-      <span>EAMS</span>
-      <h2>{{ brandTitle }}</h2>
+      <span>{{ $t('system.brandName') }}</span>
+      <h2>{{ $t('system.brandSubtitle') }}</h2>
     </div>
   </RouterLink>
 </template>
@@ -57,10 +54,10 @@ const brandTitle = computed(() => $t('system.title').replace(/^EAMS\s*/i, ''));
 
 .brand-lockup__type > span {
   color: var(--eams-heading);
-  font-family: Georgia, 'Times New Roman', serif;
+  font-family: var(--eams-display-font);
   font-size: 19px;
   font-weight: 500;
-  letter-spacing: 0.2em;
+  letter-spacing: 0.12em;
   line-height: 1.2;
 }
 
@@ -68,9 +65,10 @@ const brandTitle = computed(() => $t('system.title').replace(/^EAMS\s*/i, ''));
   margin-top: 3px;
   color: var(--eams-muted);
   font-family: var(--eams-display-font);
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 400;
-  letter-spacing: 0.16em;
+  letter-spacing: 0.06em;
   line-height: 1.3;
+  white-space: normal;
 }
 </style>

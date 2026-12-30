@@ -13,9 +13,12 @@ import {
   fetchUpdateCourse
 } from '@/service/api';
 import type { Course } from '@/service/api';
+import { useAuthStore } from '@/store/modules/auth';
 
 defineOptions({ name: 'Course' });
 
+const authStore = useAuthStore();
+const isCreator = computed(() => authStore.userInfo.roles.includes('CREATOR'));
 const courses = shallowRef<Course[]>([]);
 const loading = ref(false);
 const loadError = ref('');
@@ -116,19 +119,23 @@ const columns: DataTableColumns<Course> = [
               },
               { default: () => '详情' }
             ),
-            h(
-              NButton,
-              {
-                size: 'small',
-                quaternary: true,
-                type: 'primary',
-                loading: editLoadingId.value === row.id,
-                disabled: actionBlocked.value || loading.value,
-                onClick: () => openEdit(row.id)
-              },
-              { default: () => '编辑' }
-            ),
-            ...([0, 1, 2].includes(row.status)
+            ...(isCreator.value
+              ? [
+                  h(
+                    NButton,
+                    {
+                      size: 'small',
+                      quaternary: true,
+                      type: 'primary',
+                      loading: editLoadingId.value === row.id,
+                      disabled: actionBlocked.value || loading.value,
+                      onClick: () => openEdit(row.id)
+                    },
+                    { default: () => '编辑' }
+                  )
+                ]
+              : []),
+            ...(row.status === 1 || (isCreator.value && [0, 2].includes(row.status))
               ? [
                   h(
                     NButton,
@@ -143,27 +150,31 @@ const columns: DataTableColumns<Course> = [
                   )
                 ]
               : []),
-            h(
-              NTooltip,
-              {},
-              {
-                trigger: () =>
-                  h('span', { class: 'inline-flex' }, [
-                    h(
-                      NButton,
-                      {
-                        size: 'small',
-                        quaternary: true,
-                        type: 'error',
-                        disabled: actionBlocked.value || loading.value || ![0, 2].includes(row.status),
-                        onClick: () => confirmDelete(row)
-                      },
-                      { default: () => '删除' }
-                    )
-                  ]),
-                default: () => (row.status === 1 ? '请先下架课程，再进行删除' : '删除课程后无法恢复')
-              }
-            )
+            ...(isCreator.value
+              ? [
+                  h(
+                    NTooltip,
+                    {},
+                    {
+                      trigger: () =>
+                        h('span', { class: 'inline-flex' }, [
+                          h(
+                            NButton,
+                            {
+                              size: 'small',
+                              quaternary: true,
+                              type: 'error',
+                              disabled: actionBlocked.value || loading.value || ![0, 2].includes(row.status),
+                              onClick: () => confirmDelete(row)
+                            },
+                            { default: () => '删除' }
+                          )
+                        ]),
+                      default: () => (row.status === 1 ? '请先下架课程，再进行删除' : '删除课程后无法恢复')
+                    }
+                  )
+                ]
+              : [])
           ]
         }
       )
@@ -374,7 +385,9 @@ onMounted(loadCourses);
       <template #header-extra>
         <NSpace>
           <NButton :loading="loading" @click="loadCourses">刷新</NButton>
-          <NButton type="primary" :disabled="actionBlocked || loading" @click="openAdd">新增课程</NButton>
+          <NButton v-if="isCreator" type="primary" :disabled="actionBlocked || loading" @click="openAdd">
+            新增课程
+          </NButton>
         </NSpace>
       </template>
       <div class="mb-16px flex flex-wrap items-center gap-12px">

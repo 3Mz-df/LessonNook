@@ -1,3 +1,4 @@
+import { BRAND_NAME } from '@/constants/brand';
 import { EAMS_ACCENT } from './eams';
 
 /** 默认主题设置 */
@@ -61,7 +62,7 @@ export const themeSettings: App.Theme.ThemeSetting = {
   },
   watermark: {
     visible: false,
-    text: 'SoybeanAdmin',
+    text: BRAND_NAME,
     enableUserName: false,
     enableTime: false,
     timeFormat: 'YYYY-MM-DD HH:mm'

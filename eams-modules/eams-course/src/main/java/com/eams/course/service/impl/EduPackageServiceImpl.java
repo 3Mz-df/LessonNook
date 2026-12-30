@@ -8,6 +8,7 @@ import com.eams.common.api.PageResult;
 import com.eams.common.enums.ResultCode;
 import com.eams.common.exception.BizException;
 import com.eams.course.dto.PackageAddDTO;
+import com.eams.course.dto.PackageCourseUpdateDTO;
 import com.eams.course.dto.PackageQueryDTO;
 import com.eams.course.dto.PackageUpdateDTO;
 import com.eams.course.entity.EduPackage;
@@ -15,6 +16,8 @@ import com.eams.course.entity.EduPackageCourse;
 import com.eams.course.enums.PackageStatus;
 import com.eams.course.mapper.EduPackageCourseMapper;
 import com.eams.course.mapper.EduPackageMapper;
+import com.eams.course.security.CourseContentAccess;
+import com.eams.course.service.EduPackageCourseService;
 import com.eams.course.service.EduPackageService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,9 +31,16 @@ import java.time.LocalDateTime;
 public class EduPackageServiceImpl extends ServiceImpl<EduPackageMapper, EduPackage> implements EduPackageService {
 
     private final EduPackageCourseMapper eduPackageCourseMapper;
+    private final EduPackageCourseService eduPackageCourseService;
 
-    public EduPackageServiceImpl(EduPackageCourseMapper eduPackageCourseMapper) {
+    private final CourseContentAccess contentAccess;
+
+    public EduPackageServiceImpl(EduPackageCourseMapper eduPackageCourseMapper,
+                                 EduPackageCourseService eduPackageCourseService,
+                                 CourseContentAccess contentAccess) {
         this.eduPackageCourseMapper = eduPackageCourseMapper;
+        this.eduPackageCourseService = eduPackageCourseService;
+        this.contentAccess = contentAccess;
     }
 
     /**
@@ -38,19 +48,18 @@ public class EduPackageServiceImpl extends ServiceImpl<EduPackageMapper, EduPack
      */
     @Override
     public Long addPackage(PackageAddDTO packageAddDTO) {
-    //创建套餐实体 接收请求参数中的数据
-    EduPackage eduPackage = new EduPackage();
-    eduPackage.setPackageName(packageAddDTO.getPackageName().trim());
-    eduPackage.setDescription(packageAddDTO.getDescription());
-    eduPackage.setPrice(packageAddDTO.getPrice());
-    //新增套餐默认为草稿
-    eduPackage.setStatus(PackageStatus.DRAFT.getCode());
-    //保存到数据库
-    boolean saved = this.save(eduPackage);
-    if (!saved) {
-        throw new BizException("套餐添加失败,请稍后再试");
-    }
-    return eduPackage.getId();
+        EduPackage eduPackage = new EduPackage();
+        eduPackage.setOwnerUserId(contentAccess.ownerForNewContent());
+        eduPackage.setPackageName(packageAddDTO.getPackageName().trim());
+        String description = packageAddDTO.getDescription();
+        eduPackage.setDescription(description == null ? "" : description);
+        eduPackage.setPrice(packageAddDTO.getPrice());
+        // 新增套餐默认为草稿。
+        eduPackage.setStatus(PackageStatus.DRAFT.getCode());
+        if (!this.save(eduPackage)) {
+            throw new BizException("套餐添加失败,请稍后再试");
+        }
+        return eduPackage.getId();
     }
 
     /**
@@ -60,12 +69,7 @@ public class EduPackageServiceImpl extends ServiceImpl<EduPackageMapper, EduPack
      */
     @Override
     public EduPackage getPackageDetail(Long id) {
-        //根据主键查询套餐
-        EduPackage eduPackage = this.getById(id);
-        if (eduPackage == null){
-            throw new BizException(ResultCode.NOT_FOUND, "套餐不存在");
-        }
-        return eduPackage;
+        return contentAccess.requirePackage(id);
     }
 
     /**
@@ -81,7 +85,7 @@ public class EduPackageServiceImpl extends ServiceImpl<EduPackageMapper, EduPack
                 packageQueryDTO.getPageSize()
         );
         //查询条件
-        LambdaQueryWrapper<EduPackage> wrapper = new LambdaQueryWrapper<>();
+        LambdaQueryWrapper<EduPackage> wrapper = contentAccess.visiblePackages();
         //传入有效关键词根据套餐名称模糊查询
         String keyword = packageQueryDTO.getKeyword();
         if (keyword != null && !keyword.isBlank()){
@@ -107,9 +111,10 @@ public class EduPackageServiceImpl extends ServiceImpl<EduPackageMapper, EduPack
      * 修改套餐
      */
     @Override
+    @Transactional
     public void updatePackage(PackageUpdateDTO packageUpdateDTO) {
-        //确认套餐存在
-        this.getPackageDetail(packageUpdateDTO.getId());
+        Long packageId = packageUpdateDTO.getId();
+        contentAccess.lockOwnedPackage(packageId);
         //简介未传或传null清空
         String description = packageUpdateDTO.getDescription();
         if (description == null){
@@ -118,7 +123,7 @@ public class EduPackageServiceImpl extends ServiceImpl<EduPackageMapper, EduPack
 
         //指定要修改的套餐，要更新的字段
         LambdaUpdateWrapper<EduPackage> wrapper = new LambdaUpdateWrapper<>();
-        wrapper.eq(EduPackage::getId, packageUpdateDTO.getId())
+        wrapper.eq(EduPackage::getId, packageId)
                 .set(EduPackage::getPackageName, packageUpdateDTO.getPackageName().trim())
                 .set(EduPackage::getDescription, description)
                 .set(EduPackage::getPrice,packageUpdateDTO.getPrice())
@@ -127,6 +132,13 @@ public class EduPackageServiceImpl extends ServiceImpl<EduPackageMapper, EduPack
         if (!updated){
             throw new BizException("套餐修改失败,请稍后再试");
         }
+
+        // 提供课程清单时，在当前事务中整批替换关联。
+        if (packageUpdateDTO.getCourseIds() != null) {
+            PackageCourseUpdateDTO packageCourseUpdateDTO = new PackageCourseUpdateDTO();
+            packageCourseUpdateDTO.setCourseIds(packageUpdateDTO.getCourseIds());
+            eduPackageCourseService.updatePackageCourse(packageId, packageCourseUpdateDTO);
+        }
     }
 
     /**
@@ -134,9 +146,9 @@ public class EduPackageServiceImpl extends ServiceImpl<EduPackageMapper, EduPack
      * @param id
      */
     @Override
+    @Transactional
     public void publishPackage(Long id) {
-        //确认套餐存在
-        EduPackage eduPackage = this.getPackageDetail(id);
+        EduPackage eduPackage = contentAccess.lockOwnedPackage(id);
         Integer currentStatus = eduPackage.getStatus();
         if (currentStatus == null) {
             throw new BizException("套餐状态异常，无法上架");
@@ -166,9 +178,9 @@ public class EduPackageServiceImpl extends ServiceImpl<EduPackageMapper, EduPack
      * @param id
      */
     @Override
+    @Transactional
     public void offShelfPackage(Long id) {
-        //确认套餐存在
-        EduPackage eduPackage = this.getPackageDetail(id);
+        EduPackage eduPackage = contentAccess.lockPackage(id);
         Integer currentStatus = eduPackage.getStatus();
         if (currentStatus == null) {
             throw new BizException("套餐状态异常，无法下架");
@@ -201,12 +213,7 @@ public class EduPackageServiceImpl extends ServiceImpl<EduPackageMapper, EduPack
     @Transactional
     public void deletePackage(Long id) {
         // 和修改课程关联时一样，先锁住套餐记录。
-        EduPackage eduPackage = this.getOne(new LambdaQueryWrapper<EduPackage>()
-                .eq(EduPackage::getId, id)
-                .last("FOR UPDATE"));
-        if (eduPackage == null) {
-            throw new BizException(ResultCode.NOT_FOUND, "套餐不存在");
-        }
+        EduPackage eduPackage = contentAccess.lockOwnedPackage(id);
         Integer currentStatus = eduPackage.getStatus();
         if (currentStatus == null){
             throw new BizException("套餐状态异常，无法删除");

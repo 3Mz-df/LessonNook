@@ -4,6 +4,7 @@ import { defineStore } from 'pinia';
 import { useLoading } from '@sa/hooks';
 import { localStg } from '@/utils/storage';
 import { fetchGetUserInfo, fetchLogin } from '@/service/api';
+import type { LoginMode } from '@/service/api';
 import { $t } from '@/locales';
 import { useRouterPush } from '@/hooks/common/router';
 import { SetupStoreId } from '@/enum';
@@ -94,12 +95,13 @@ export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
    *
    * @param userName User name
    * @param password Password
+   * @param mode 登录入口
    * @param [redirect=true] Whether to redirect after login. Default is `true`
    */
-  async function login(userName: string, password: string, redirect = true) {
+  async function login(userName: string, password: string, mode: LoginMode, redirect = true) {
     startLoading();
     try {
-      const { data: loginToken, error } = await fetchLogin(userName, password);
+      const { data: loginToken, error } = await fetchLogin(userName, password, mode);
       if (error !== null) return;
       const pass = await loginByToken(loginToken);
 
@@ -148,8 +150,9 @@ export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
     const { data: info, error } = await fetchGetUserInfo();
 
     if (error === null) {
-      // update store
+      const roleChanged = userInfo.roles[0] !== info.roles[0];
       Object.assign(userInfo, info);
+      if (roleChanged) routeStore.refreshStaticAuthRoutes();
 
       return true;
     }
@@ -178,6 +181,7 @@ export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
     loginLoading,
     resetStore,
     login,
+    refreshUserInfo: getUserInfo,
     initUserInfo
   };
 });

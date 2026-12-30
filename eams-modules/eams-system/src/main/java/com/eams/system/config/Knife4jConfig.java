@@ -15,7 +15,7 @@ public class Knife4jConfig {
     public OpenAPI openAPI(){
         return new OpenAPI()
                 .info(new Info()
-                        .title("EAMS 教培管理系统 - 系统服务接口文档")
+                        .title("课作间 · 创作者授课平台 | 系统服务接口文档")
                         .description("sys_user 用户管理等系统模块接口")
                         .version("1.0.0"));
     }

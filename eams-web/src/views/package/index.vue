@@ -6,12 +6,15 @@ import { displayText, formatDateTime, packageStatusText } from '@/utils/eams';
 import { fetchPackageDetail, fetchPackagePage } from '@/service/api';
 import type { CoursePackage } from '@/service/api';
 import { useAppStore } from '@/store/modules/app';
+import { useAuthStore } from '@/store/modules/auth';
 import PackageAction from './modules/package-action.vue';
 import PackageDetail from './modules/package-detail.vue';
 import PackageEditor from './modules/package-editor.vue';
 
 defineOptions({ name: 'CoursePackage' });
 
+const authStore = useAuthStore();
+const isCreator = computed(() => authStore.userInfo.roles.includes('CREATOR'));
 const appStore = useAppStore();
 const packages = shallowRef<CoursePackage[]>([]);
 const loading = ref(false);
@@ -104,19 +107,23 @@ const columns = computed<DataTableColumns<CoursePackage>>(() => [
               },
               { default: () => '详情' }
             ),
-            h(
-              NButton,
-              {
-                size: 'small',
-                quaternary: true,
-                type: 'primary',
-                disabled: actionBlocked.value,
-                loading: opening.value?.id === row.id && opening.value.mode === 'edit',
-                onClick: () => openPackage(row.id, 'edit')
-              },
-              { default: () => '编辑' }
-            ),
-            ...([0, 1, 2].includes(row.status)
+            ...(isCreator.value
+              ? [
+                  h(
+                    NButton,
+                    {
+                      size: 'small',
+                      quaternary: true,
+                      type: 'primary',
+                      disabled: actionBlocked.value,
+                      loading: opening.value?.id === row.id && opening.value.mode === 'edit',
+                      onClick: () => openPackage(row.id, 'edit')
+                    },
+                    { default: () => '编辑' }
+                  )
+                ]
+              : []),
+            ...(row.status === 1 || (isCreator.value && [0, 2].includes(row.status))
               ? [
                   h(
                     NButton,
@@ -131,30 +138,34 @@ const columns = computed<DataTableColumns<CoursePackage>>(() => [
                   )
                 ]
               : []),
-            h(
-              NTooltip,
-              {},
-              {
-                trigger: () =>
-                  h('span', { class: 'inline-flex' }, [
-                    h(
-                      NButton,
-                      {
-                        size: 'small',
-                        quaternary: true,
-                        type: 'error',
-                        disabled: actionBlocked.value || ![0, 2].includes(row.status),
-                        onClick: () => confirmAction(row, 'delete')
-                      },
-                      { default: () => '删除' }
-                    )
-                  ]),
-                default: () => {
-                  if (row.status === 1) return '请先下架套餐，再进行删除';
-                  return [0, 2].includes(row.status) ? '删除套餐后无法恢复' : '当前套餐状态不允许删除';
-                }
-              }
-            )
+            ...(isCreator.value
+              ? [
+                  h(
+                    NTooltip,
+                    {},
+                    {
+                      trigger: () =>
+                        h('span', { class: 'inline-flex' }, [
+                          h(
+                            NButton,
+                            {
+                              size: 'small',
+                              quaternary: true,
+                              type: 'error',
+                              disabled: actionBlocked.value || ![0, 2].includes(row.status),
+                              onClick: () => confirmAction(row, 'delete')
+                            },
+                            { default: () => '删除' }
+                          )
+                        ]),
+                      default: () => {
+                        if (row.status === 1) return '请先下架套餐，再进行删除';
+                        return [0, 2].includes(row.status) ? '删除套餐后无法恢复' : '当前套餐状态不允许删除';
+                      }
+                    }
+                  )
+                ]
+              : [])
           ]
         }
       )
@@ -292,8 +303,11 @@ onMounted(loadPackages);
     <NCard title="课程套餐" :bordered="false" class="card-wrapper">
       <template #header-extra>
         <NSpace>
+          <RouterLink class="inline-flex items-center text-primary" to="/shop" target="_blank" rel="noopener">
+            学员端目录
+          </RouterLink>
           <NButton :loading="loading" @click="loadPackages">刷新</NButton>
-          <NButton type="primary" :disabled="actionBlocked" @click="openAdd">新增套餐</NButton>
+          <NButton v-if="isCreator" type="primary" :disabled="actionBlocked" @click="openAdd">新增套餐</NButton>
         </NSpace>
       </template>
       <div class="mb-16px flex flex-wrap items-center gap-12px">

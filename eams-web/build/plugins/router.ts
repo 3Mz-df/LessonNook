@@ -12,7 +12,14 @@ export function setupElegantRouter() {
       const key = routeName as RouteKey;
 
       if (key === 'login') {
-        const modules: UnionKey.LoginModule[] = ['pwd-login', 'code-login', 'register', 'reset-pwd', 'bind-wechat'];
+        const modules: UnionKey.LoginModule[] = [
+          'pwd-login',
+          'admin-login',
+          'register',
+          'code-login',
+          'reset-pwd',
+          'bind-wechat'
+        ];
 
         const moduleReg = modules.join('|');
 
@@ -41,9 +48,10 @@ export function setupElegantRouter() {
       // 业务菜单的顺序和图标在生成路由时统一设置。
       const businessMeta: Record<string, Partial<RouteMeta>> = {
         home: { icon: 'mdi:monitor-dashboard', order: 1 },
-        user: { icon: 'mdi:account-group-outline', order: 2 },
-        course: { icon: 'mdi:book-open-page-variant-outline', order: 3 },
-        package: { icon: 'mdi:package-variant-closed', order: 4 }
+        user: { icon: 'mdi:account-group-outline', order: 2, roles: ['ADMIN'] },
+        'creator-review': { icon: 'mdi:clipboard-check-outline', order: 3, roles: ['ADMIN'] },
+        course: { icon: 'mdi:book-open-page-variant-outline', order: 4, roles: ['ADMIN', 'CREATOR'] },
+        package: { icon: 'mdi:package-variant-closed', order: 5, roles: ['ADMIN', 'CREATOR'] }
       };
       Object.assign(meta, businessMeta[key]);
 

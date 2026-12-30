@@ -1,12 +1,13 @@
 import { effectScope, nextTick, onScopeDispose, ref, watch } from 'vue';
-import { breakpointsTailwind, useBreakpoints, useEventListener, useTitle } from '@vueuse/core';
+import { breakpointsTailwind, useBreakpoints, useEventListener } from '@vueuse/core';
 import { defineStore } from 'pinia';
 import { useBoolean } from '@sa/hooks';
 import { localStg } from '@/utils/storage';
-import { $t, setLocale } from '@/locales';
+import { setLocale } from '@/locales';
 import { setDayjsLocale } from '@/locales/dayjs';
 import { router } from '@/router';
 import { SetupStoreId } from '@/enum';
+import { updateDocumentTitle } from '@/router/guard/title';
 import { useRouteStore } from '../route';
 import { useTabStore } from '../tab';
 import { useThemeStore } from '../theme';
@@ -68,15 +69,6 @@ export const useAppStore = defineStore(SetupStoreId.App, () => {
     localStg.set('lang', lang);
   }
 
-  /** Update document title by locale */
-  function updateDocumentTitleByLocale() {
-    const { i18nKey, title } = router.currentRoute.value.meta;
-
-    const documentTitle = i18nKey ? $t(i18nKey) : title;
-
-    useTitle(documentTitle);
-  }
-
   function init() {
     setDayjsLocale(locale.value);
   }
@@ -116,7 +108,7 @@ export const useAppStore = defineStore(SetupStoreId.App, () => {
     // watch locale
     watch(locale, () => {
       // update document title by locale
-      updateDocumentTitleByLocale();
+      updateDocumentTitle(router.currentRoute.value);
 
       // update global menus by locale
       routeStore.updateGlobalMenusByLocale();

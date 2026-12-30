@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { reactive, ref } from 'vue';
 import type { FormInst, FormRules } from 'naive-ui';
+import type { LoginMode } from '@/service/api';
+import { $t } from '@/locales';
 import { useAuthStore } from '@/store/modules/auth';
 
 defineOptions({ name: 'PwdLogin' });
 
+const props = defineProps<{ mode: LoginMode }>();
 const authStore = useAuthStore();
 const formRef = ref<FormInst | null>(null);
 const model = reactive({ username: '', password: '' });
@@ -20,27 +23,27 @@ async function handleSubmit() {
   } catch {
     return;
   }
-  await authStore.login(model.username.trim(), model.password);
+  await authStore.login(model.username.trim(), model.password, props.mode);
 }
 </script>
 
 <template>
   <NForm ref="formRef" :model="model" :rules="rules" size="large" label-placement="top">
-    <NFormItem label="用户名" path="username">
+    <NFormItem label="用户名" path="username" :label-props="{ for: 'login-username' }">
       <NInput
         v-model:value="model.username"
-        placeholder="请输入 EAMS 用户名"
-        autocomplete="username"
+        :placeholder="$t('page.login.common.userNamePlaceholder')"
+        :input-props="{ id: 'login-username', autocomplete: 'username' }"
         @keyup.enter="handleSubmit"
       />
     </NFormItem>
-    <NFormItem label="密码" path="password">
+    <NFormItem label="密码" path="password" :label-props="{ for: 'login-password' }">
       <NInput
         v-model:value="model.password"
         type="password"
         show-password-on="click"
-        placeholder="请输入密码"
-        autocomplete="current-password"
+        :placeholder="$t('page.login.common.passwordPlaceholder')"
+        :input-props="{ id: 'login-password', autocomplete: 'current-password' }"
         @keyup.enter="handleSubmit"
       />
     </NFormItem>

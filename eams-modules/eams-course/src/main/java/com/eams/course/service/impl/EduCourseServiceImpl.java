@@ -11,12 +11,18 @@ import com.eams.course.dto.CourseAddDTO;
 import com.eams.course.dto.CourseQueryDTO;
 import com.eams.course.dto.CourseUpdateDTO;
 import com.eams.course.entity.EduCourse;
-import com.eams.course.entity.EduPackage;
+import com.eams.course.entity.EduCourseLesson;
+import com.eams.course.entity.EduPackageCourse;
 import com.eams.course.enums.CourseStatus;
+import com.eams.course.mapper.EduCourseLessonMapper;
 import com.eams.course.mapper.EduCourseMapper;
+import com.eams.course.mapper.EduPackageCourseMapper;
+import com.eams.course.security.CourseContentAccess;
 import com.eams.course.service.EduCourseService;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
+import java.util.List;
 
 /**
  * 课程业务实现
@@ -25,6 +31,20 @@ import java.time.LocalDateTime;
 public class EduCourseServiceImpl
         extends ServiceImpl<EduCourseMapper, EduCourse>
         implements EduCourseService{
+
+    private final EduPackageCourseMapper eduPackageCourseMapper;
+    private final EduCourseLessonMapper eduCourseLessonMapper;
+
+    private final CourseContentAccess contentAccess;
+
+    public EduCourseServiceImpl(EduPackageCourseMapper eduPackageCourseMapper,
+                                EduCourseLessonMapper eduCourseLessonMapper,
+                                CourseContentAccess contentAccess) {
+        this.eduPackageCourseMapper = eduPackageCourseMapper;
+        this.eduCourseLessonMapper = eduCourseLessonMapper;
+        this.contentAccess = contentAccess;
+    }
+
     /**
      * 添加课程
      * @param courseAddDTO
@@ -35,6 +55,7 @@ public class EduCourseServiceImpl
         //创建课程对象 保存到数据库
         EduCourse course = new EduCourse();
         //请求参数对象的数据复制到实体对象 逻辑搞清楚
+        course.setOwnerUserId(contentAccess.ownerForNewContent());
         course.setCourseName(courseAddDTO.getCourseName());
         course.setDescription(courseAddDTO.getDescription());
         //新课程默认保存为草稿
@@ -52,13 +73,12 @@ public class EduCourseServiceImpl
      */
     @Override
     public EduCourse getCourseDetail(Long id){
-        EduCourse course = getById(id);
-        if (course == null){
-            throw new BizException(ResultCode.NOT_FOUND,"课程不存在");
-        }
-        else {
-            return course;
-        }
+        return contentAccess.requireCourse(id);
+    }
+
+    @Override
+    public List<EduCourse> listCourses() {
+        return this.list(contentAccess.visibleCourses());
     }
 
     /**
@@ -72,7 +92,7 @@ public class EduCourseServiceImpl
         Page<EduCourse> page1 = new Page<>(queryDTO.getPageNum(), queryDTO.getPageSize());
 
         //创建查询条件清单
-        LambdaQueryWrapper<EduCourse> wrapper = new LambdaQueryWrapper<>();
+        LambdaQueryWrapper<EduCourse> wrapper = contentAccess.visibleCourses();
         //传入关键词时根据课程名称模糊查询
         String keyword = queryDTO.getKeyword();
         if(keyword != null && !keyword.isBlank()){
@@ -101,9 +121,9 @@ public class EduCourseServiceImpl
      * @param courseUpdateDTO
      */
     @Override
+    @Transactional
     public void updateCourse(CourseUpdateDTO courseUpdateDTO){
-        //确认课程存在，查不到抛出“课程不存在”
-        this.getCourseDetail(courseUpdateDTO.getId());
+        contentAccess.lockOwnedCourse(courseUpdateDTO.getId());
 
         //简介未传或传入null统一按清空处理
         String description = courseUpdateDTO.getDescription();
@@ -131,9 +151,9 @@ public class EduCourseServiceImpl
      * @param id
      */
     @Override
+    @Transactional
     public void publishedCourse(Long id){
-        //查询课程 不存在时在详情方法中抛出异常
-        EduCourse course = this.getCourseDetail(id);
+        EduCourse course = contentAccess.lockOwnedCourse(id);
         Integer currentStatus = course.getStatus();
 
         //检查是否有值
@@ -148,7 +168,7 @@ public class EduCourseServiceImpl
 
         //限定只有草稿或下架课程才能上架
         if (currentStatus != CourseStatus.DRAFT.getCode() && currentStatus != CourseStatus.OFF_SHELF.getCode()){
-            throw new BizException("当前课程d状态不允许上架");
+            throw new BizException("当前课程状态不允许上架");
         }
 
         //指定要更新的课程，并设置上架状态和修改时间
@@ -170,9 +190,9 @@ public class EduCourseServiceImpl
      * @param id
      */
     @Override
+    @Transactional
     public void offShelfCourse(Long id){
-        //查询课程 不存在时在详情方法中抛出异常\
-        EduCourse course = this.getCourseDetail(id);
+        EduCourse course = contentAccess.lockCourse(id);
         Integer currentStatus = course.getStatus();
         if (currentStatus == null){
             throw new BizException("课程状态异常，无法下架");
@@ -200,9 +220,10 @@ public class EduCourseServiceImpl
      * @param id
      */
     @Override
-    public void deleteCourse(Long id){
-        //查询课程 不存在时在详情方法中抛出异常
-        EduCourse course = this.getCourseDetail(id);
+    @Transactional
+    public void deleteCourse(Long id) {
+        // 先锁住课程。并发新增关联时，外键检查也需要访问这条记录。
+        EduCourse course = contentAccess.lockOwnedCourse(id);
         Integer currentStatus = course.getStatus();
 
         //检查课程状态
@@ -217,7 +238,20 @@ public class EduCourseServiceImpl
         if(currentStatus != CourseStatus.OFF_SHELF.getCode() && currentStatus != CourseStatus.DRAFT.getCode()){
             throw new BizException("当前课程状态不允许删除");
         }
-        //设置删除条件：ID匹配，状态任然和查询时一致
+        // 只要还有一个套餐引用这门课程，就提示先解除关联。
+        boolean referenced = eduPackageCourseMapper.exists(new LambdaQueryWrapper<EduPackageCourse>()
+                .eq(EduPackageCourse::getCourseId, id));
+        if (referenced) {
+            throw new BizException(ResultCode.VALIDATE_FAILED, "课程已被套餐引用，请先解除关联再删除");
+        }
+
+        // 保留课节内容，课程下还有课节时拒绝删除。
+        if (eduCourseLessonMapper.exists(new LambdaQueryWrapper<EduCourseLesson>()
+                .eq(EduCourseLesson::getCourseId, id))) {
+            throw new BizException(ResultCode.VALIDATE_FAILED, "课程下还有课节，请先移除课节");
+        }
+
+        // 按课程 ID 和已检查的状态删除。
         LambdaQueryWrapper<EduCourse> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(EduCourse::getId, id)
                 .eq(EduCourse::getStatus, currentStatus);

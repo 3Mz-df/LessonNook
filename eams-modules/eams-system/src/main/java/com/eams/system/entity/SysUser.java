@@ -3,6 +3,7 @@ package com.eams.system.entity;
 import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.eams.common.enums.PlatformRole;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
@@ -37,6 +38,10 @@ public class SysUser {
 
     //用户类型
     private Integer userType;
+
+    // 平台角色只能由专门的角色接口更新。
+    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+    private PlatformRole platformRole;
 
     //所属机构
     private Long institutionId;

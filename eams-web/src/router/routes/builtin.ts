@@ -27,5 +27,15 @@ const builtinRoutes: CustomRoute[] = [ROOT_ROUTE, NOT_FOUND_ROUTE];
 
 /** create builtin vue routes */
 export function createBuiltinVueRoutes() {
-  return transformElegantRoutesToVueRoutes(builtinRoutes, layouts, views);
+  const routes = transformElegantRoutesToVueRoutes(builtinRoutes, layouts, views);
+
+  return [
+    ...routes,
+    {
+      name: 'shop',
+      path: '/shop/:id?',
+      component: () => import('@/pages/catalog/index.vue'),
+      meta: { title: '课程套餐', constant: true }
+    }
+  ];
 }

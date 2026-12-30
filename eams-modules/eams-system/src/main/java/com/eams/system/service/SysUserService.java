@@ -2,7 +2,9 @@ package com.eams.system.service;
 
 import com.baomidou.mybatisplus.extension.service.IService;
 import com.eams.common.api.PageResult;
+import com.eams.common.enums.PlatformRole;
 import com.eams.system.dto.LoginDTO;
+import com.eams.system.dto.RegisterDTO;
 import com.eams.system.entity.SysUser;
 
 /**
@@ -18,7 +20,9 @@ public interface SysUserService extends IService<SysUser> {
     /**
      * 登录：校验用户名密码，成功返回 token
      */
-    String login(LoginDTO loginDTO);
+    String login(LoginDTO loginDTO, boolean adminLogin);
+
+    void register(RegisterDTO input);
 
     /**
      * 新增用户（密码加密后入库）
@@ -29,4 +33,8 @@ public interface SysUserService extends IService<SysUser> {
      * 更新用户（更新的密码也加密后入库）
      */
     void updateUser(SysUser user);
+
+    void changePlatformRole(Long id, PlatformRole platformRole);
+
+    void deleteUser(Long id);
 }

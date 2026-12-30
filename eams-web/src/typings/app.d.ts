@@ -313,6 +313,8 @@ declare namespace App {
     type Schema = {
       system: {
         title: string;
+        brandName: string;
+        brandSubtitle: string;
         updateTitle: string;
         updateContent: string;
         updateConfirm: string;

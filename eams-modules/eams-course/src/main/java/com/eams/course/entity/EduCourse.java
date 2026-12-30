@@ -19,6 +19,9 @@ public class EduCourse {
     @TableId(type = IdType.AUTO)
     private Long id;
 
+    // 归属的用户 ID，空值表示由平台管理员管理的存量内容。
+    private Long ownerUserId;
+
     //课程名称
     private String courseName; //course.getCourseName();
 

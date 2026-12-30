@@ -17,7 +17,12 @@ export function initThemeSettings() {
   // if it is production mode, the theme settings will be cached in localStorage
   // if want to update theme settings when publish new version, please update `overrideThemeSettings` in `src/theme/settings.ts`
 
-  const localSettings = localStg.get('themeSettings');
+  const savedSettings = localStg.get('themeSettings');
+  // 将旧模板的默认水印更新为当前品牌，保留自定义设置。
+  const localSettings =
+    savedSettings?.watermark?.text === 'SoybeanAdmin'
+      ? { ...savedSettings, watermark: { ...savedSettings.watermark, text: themeSettings.watermark.text } }
+      : savedSettings;
 
   let settings = defu(localSettings, themeSettings);
 

@@ -30,7 +30,7 @@ public class CourseController {
     //查看课程列表
     @GetMapping("/list")
     public Result<List<EduCourse>> list(){
-        List<EduCourse> courses = eduCourseService.list();
+        List<EduCourse> courses = eduCourseService.listCourses();
         return Result.success(courses);
     }
 

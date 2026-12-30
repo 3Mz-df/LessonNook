@@ -3,6 +3,10 @@ server:
   port: 8084
 
 spring:
+  config:
+    import:
+      - "optional:file:${user.home}/.eams/jwt.properties"
+      - "optional:file:${user.home}/.eams/database.properties"
   # 服务名
   application:
     name: eams-system
@@ -15,9 +19,9 @@ spring:
   # 数据源
   datasource:
     driver-class-name: com.mysql.cj.jdbc.Driver
-    url: "jdbc:mysql://127.0.0.1:3306/eams?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true"
-    username: root
-    password: ${EAMS_DB_PASSWORD}
+    url: "${EAMS_DB_URL:jdbc:mysql://127.0.0.1:3306/eams?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true}"
+    username: "${EAMS_DB_USER}"
+    password: "${EAMS_DB_PASSWORD}"
 
 # Knife4j 接口文档
 springdoc:

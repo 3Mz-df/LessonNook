@@ -167,9 +167,10 @@ const routeMap: RouteMap = {
   "404": "/404",
   "500": "/500",
   "course": "/course",
+  "creator-review": "/creator-review",
   "home": "/home",
   "iframe-page": "/iframe-page/:url",
-  "login": "/login/:module(pwd-login|code-login|register|reset-pwd|bind-wechat)?",
+  "login": "/login/:module(pwd-login|admin-login|register|code-login|reset-pwd|bind-wechat)?",
   "package": "/packages",
   "user": "/user"
 };
