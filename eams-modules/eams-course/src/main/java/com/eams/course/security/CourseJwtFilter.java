@@ -9,6 +9,7 @@ import com.eams.course.mapper.PlatformAccountMapper;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
+import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpHeaders;
@@ -25,6 +26,8 @@ import java.util.regex.Pattern;
 /** 在进入课程服务的 Controller 前校验登录状态。 */
 @Component
 public class CourseJwtFilter extends OncePerRequestFilter {
+    public static final String PLAYBACK_COOKIE = "eams_learning";
+    private static final Pattern LEARNING_VIDEO_PATH = Pattern.compile("/learning/courses/[0-9]+/lessons/[0-9]+/video");
     private static final Pattern CATALOG_PATH = Pattern.compile("/catalog/packages(?:/[0-9]+)?");
     private static final Pattern CATALOG_LESSON_PATH = Pattern.compile("/catalog/courses/[0-9]+/lessons(?:/[0-9]+/preview)?");
 
@@ -48,6 +51,7 @@ public class CourseJwtFilter extends OncePerRequestFilter {
                 && CATALOG_LESSON_PATH.matcher(path).matches();
         // 文档和静态资源可直接打开，文档发出的业务请求仍会经过过滤器。
         return CorsUtils.isPreFlightRequest(request)
+                || (HttpMethod.DELETE.matches(method) && "/learning/session".equals(path))
                 || (HttpMethod.GET.matches(method) && CATALOG_PATH.matcher(path).matches())
                 || catalogLessonRead
                 || "/doc.html".equals(path)
@@ -63,11 +67,15 @@ public class CourseJwtFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
             throws ServletException, IOException {
-        UserContext.UserInfo user = jwtTokenService.authenticate(request.getHeader(HttpHeaders.AUTHORIZATION));
+        String authorization = request.getHeader(HttpHeaders.AUTHORIZATION);
+        UserContext.UserInfo user = authorization == null && isLearningVideoRequest(request)
+                ? jwtTokenService.authenticatePlayback(readPlaybackCookie(request))
+                : jwtTokenService.authenticate(authorization);
         PlatformRole role = user == null ? null : platformAccountMapper.findActiveRole(user.getUserId());
         if (role == null) {
             response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
             response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
+            response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
             response.setContentType(MediaType.APPLICATION_JSON_VALUE);
             response.setCharacterEncoding(StandardCharsets.UTF_8.name());
             objectMapper.writeValue(response.getOutputStream(), Result.failed(ResultCode.UNAUTHORIZED));
@@ -82,5 +90,20 @@ public class CourseJwtFilter extends OncePerRequestFilter {
             // 请求结束后清除身份，避免线程复用时带到下一个请求。
             UserContext.remove();
         }
+    }
+
+    private boolean isLearningVideoRequest(HttpServletRequest request) {
+        String method = request.getMethod();
+        return (HttpMethod.GET.matches(method) || HttpMethod.HEAD.matches(method))
+                && LEARNING_VIDEO_PATH.matcher(request.getServletPath()).matches();
+    }
+
+    private String readPlaybackCookie(HttpServletRequest request) {
+        Cookie[] cookies = request.getCookies();
+        if (cookies == null) return null;
+        for (Cookie cookie : cookies) {
+            if (PLAYBACK_COOKIE.equals(cookie.getName())) return cookie.getValue();
+        }
+        return null;
     }
 }

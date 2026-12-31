@@ -10,15 +10,18 @@ import {
   fetchDeleteCourse,
   fetchOffShelfCourse,
   fetchPublishCourse,
+  fetchReleaseCourseModeration,
   fetchUpdateCourse
 } from '@/service/api';
 import type { Course } from '@/service/api';
 import { useAuthStore } from '@/store/modules/auth';
+import CourseLessonManager from './modules/course-lesson-manager.vue';
 
 defineOptions({ name: 'Course' });
 
 const authStore = useAuthStore();
 const isCreator = computed(() => authStore.userInfo.roles.includes('CREATOR'));
+const isAdmin = computed(() => authStore.userInfo.roles.includes('ADMIN'));
 const courses = shallowRef<Course[]>([]);
 const loading = ref(false);
 const loadError = ref('');
@@ -26,10 +29,24 @@ const filters = reactive({ keyword: '', status: null as number | null });
 const detailCourse = shallowRef<Course | null>(null);
 const detailLoadingId = ref<number | null>(null);
 const showEditor = ref(false);
+const lessonCourse = shallowRef<Course | null>(null);
 const editingCourse = shallowRef<Course | null>(null);
 const editLoadingId = ref<number | null>(null);
-const statusCourse = shallowRef<Course | null>(null);
+type CourseStatusAction = 'publish' | 'offShelf' | 'moderate' | 'release';
+const statusTarget = shallowRef<{ course: Course; action: CourseStatusAction } | null>(null);
 const statusSaving = ref(false);
+const moderationReason = ref('');
+const statusRequests = {
+  publish: fetchPublishCourse,
+  offShelf: fetchOffShelfCourse,
+  release: fetchReleaseCourseModeration
+};
+const statusDescription: Record<CourseStatusAction, string> = {
+  publish: '确认后课程将上架。',
+  offShelf: '主动下架后，可以自行再次上架。',
+  moderate: '创作者可以查看原因并修改课程，解除限制前不能自行上架。',
+  release: '课程仍保持下架，创作者可自行确认并重新上架。'
+};
 const deleteTarget = shallowRef<Course | null>(null);
 const deleting = ref(false);
 const saving = ref(false);
@@ -41,7 +58,8 @@ const actionBlocked = computed(
     editLoadingId.value !== null ||
     detailCourse.value !== null ||
     showEditor.value ||
-    statusCourse.value !== null ||
+    (isCreator.value && lessonCourse.value !== null) ||
+    statusTarget.value !== null ||
     deleteTarget.value !== null ||
     saving.value ||
     deleting.value ||
@@ -88,11 +106,7 @@ const columns: DataTableColumns<Course> = [
     key: 'status',
     width: 100,
     render: row =>
-      h(
-        NTag,
-        { size: 'small', bordered: false, type: row.status === 1 ? 'success' : 'default' },
-        { default: () => courseStatus(row.status) }
-      )
+      h(NTag, { size: 'small', bordered: false, type: statusTagType(row) }, { default: () => courseStatus(row) })
   },
   { title: '创建时间', key: 'createTime', width: 180, render: row => formatDateTime(row.createTime) },
   { title: '更新时间', key: 'updateTime', width: 180, render: row => formatDateTime(row.updateTime) },
@@ -132,24 +146,21 @@ const columns: DataTableColumns<Course> = [
                       onClick: () => openEdit(row.id)
                     },
                     { default: () => '编辑' }
-                  )
-                ]
-              : []),
-            ...(row.status === 1 || (isCreator.value && [0, 2].includes(row.status))
-              ? [
+                  ),
                   h(
                     NButton,
                     {
                       size: 'small',
                       quaternary: true,
-                      type: row.status === 1 ? 'warning' : 'success',
+                      type: 'primary',
                       disabled: actionBlocked.value || loading.value,
-                      onClick: () => confirmStatus(row)
+                      onClick: () => (lessonCourse.value = row)
                     },
-                    { default: () => (row.status === 1 ? '下架' : '上架') }
+                    { default: () => '课节管理' }
                   )
                 ]
               : []),
+            renderStatusButton(row),
             ...(isCreator.value
               ? [
                   h(
@@ -164,13 +175,20 @@ const columns: DataTableColumns<Course> = [
                               size: 'small',
                               quaternary: true,
                               type: 'error',
-                              disabled: actionBlocked.value || loading.value || ![0, 2].includes(row.status),
+                              disabled:
+                                actionBlocked.value ||
+                                loading.value ||
+                                Boolean(row.moderationReason) ||
+                                ![0, 2].includes(row.status),
                               onClick: () => confirmDelete(row)
                             },
                             { default: () => '删除' }
                           )
                         ]),
-                      default: () => (row.status === 1 ? '请先下架课程，再进行删除' : '删除课程后无法恢复')
+                      default: () => {
+                        if (row.moderationReason) return '解除发布限制后才能删除';
+                        return row.status === 1 ? '请先下架课程，再进行删除' : '删除课程后无法恢复';
+                      }
                     }
                   )
                 ]
@@ -181,8 +199,45 @@ const columns: DataTableColumns<Course> = [
   }
 ];
 
-function courseStatus(status: number) {
-  return ({ 0: '草稿', 1: '上架', 2: '下架' } as Record<number, string>)[status] ?? String(status);
+function courseStatus(course: Course) {
+  if (course.moderationReason) return '平台下架';
+  return ({ 0: '草稿', 1: '上架', 2: '下架' } as Record<number, string>)[course.status] ?? String(course.status);
+}
+
+function statusTagType(course: Course) {
+  if (course.moderationReason) return 'warning';
+  return course.status === 1 ? 'success' : 'default';
+}
+
+function statusActionFor(course: Course): CourseStatusAction | null {
+  if (isAdmin.value) {
+    if (course.moderationReason) return 'release';
+    return [1, 2].includes(course.status) ? 'moderate' : null;
+  }
+  if (!isCreator.value || course.moderationReason) return null;
+  if (course.status === 1) return 'offShelf';
+  return [0, 2].includes(course.status) ? 'publish' : null;
+}
+
+function statusActionLabel(action: CourseStatusAction, course: Course) {
+  const labels = { publish: '上架', offShelf: '下架', moderate: '平台下架', release: '解除限制' };
+  return action === 'moderate' && course.status === 2 ? '限制发布' : labels[action];
+}
+
+function renderStatusButton(course: Course) {
+  const action = statusActionFor(course);
+  if (!action) return null;
+  return h(
+    NButton,
+    {
+      size: 'small',
+      quaternary: true,
+      type: action === 'publish' || action === 'release' ? 'success' : 'warning',
+      disabled: actionBlocked.value || loading.value,
+      onClick: () => confirmStatus(course)
+    },
+    { default: () => statusActionLabel(action, course) }
+  );
 }
 
 function rowKey(row: Course) {
@@ -321,12 +376,14 @@ async function saveCourse() {
 }
 
 function confirmStatus(course: Course) {
-  if (actionBlocked.value || ![0, 1, 2].includes(course.status)) return;
-  statusCourse.value = course;
+  const action = statusActionFor(course);
+  if (actionBlocked.value || loading.value || !action) return;
+  moderationReason.value = '';
+  statusTarget.value = { course, action };
 }
 
 function closeStatus() {
-  if (!statusSaving.value) statusCourse.value = null;
+  if (!statusSaving.value) statusTarget.value = null;
 }
 
 function handleStatusVisible(show: boolean) {
@@ -334,14 +391,26 @@ function handleStatusVisible(show: boolean) {
 }
 
 async function changeStatus() {
-  if (statusSaving.value || !statusCourse.value) return;
+  const target = statusTarget.value;
+  if (statusSaving.value || !target) return;
+  const { action, course } = target;
+  const reason = moderationReason.value.trim();
+  if (action === 'moderate' && !reason) return;
   statusSaving.value = true;
-  const course = statusCourse.value;
   try {
-    const result = course.status === 1 ? await fetchOffShelfCourse(course.id) : await fetchPublishCourse(course.id);
-    if (result.error === null) window.$message?.success(course.status === 1 ? '课程已下架' : '课程已上架');
-    statusCourse.value = null;
-    // 后端负责校验真实状态；无论成功还是状态已被其他请求修改，都重新读取列表。
+    const result =
+      action === 'moderate' ? await fetchOffShelfCourse(course.id, reason) : await statusRequests[action](course.id);
+    if (result.error === null) {
+      const messages = {
+        publish: '课程已上架',
+        offShelf: '课程已下架',
+        moderate: '已限制课程发布',
+        release: '已解除发布限制'
+      };
+      window.$message?.success(messages[action]);
+      statusTarget.value = null;
+    }
+    // 状态可能在另一端被修改，提交后重新读取列表。
     await loadCourses();
   } finally {
     statusSaving.value = false;
@@ -349,7 +418,7 @@ async function changeStatus() {
 }
 
 function confirmDelete(course: Course) {
-  if (actionBlocked.value || ![0, 2].includes(course.status)) return;
+  if (actionBlocked.value || course.moderationReason || ![0, 2].includes(course.status)) return;
   deleteTarget.value = course;
 }
 
@@ -427,6 +496,12 @@ onMounted(loadCourses);
         @update:page-size="changePageSize"
       />
     </NCard>
+    <CourseLessonManager
+      v-if="isCreator && lessonCourse"
+      :key="lessonCourse.id"
+      :course="lessonCourse"
+      @close="lessonCourse = null"
+    />
     <NModal
       v-if="detailCourse"
       :show="true"
@@ -442,9 +517,12 @@ onMounted(loadCourses);
           <span class="break-all">{{ detailCourse.courseName }}</span>
         </NDescriptionsItem>
         <NDescriptionsItem label="状态">
-          <NTag size="small" :bordered="false" :type="detailCourse.status === 1 ? 'success' : 'default'">
-            {{ courseStatus(detailCourse.status) }}
+          <NTag size="small" :bordered="false" :type="statusTagType(detailCourse)">
+            {{ courseStatus(detailCourse) }}
           </NTag>
+        </NDescriptionsItem>
+        <NDescriptionsItem v-if="detailCourse.moderationReason" label="下架原因">
+          <span class="whitespace-pre-wrap break-words">{{ detailCourse.moderationReason }}</span>
         </NDescriptionsItem>
         <NDescriptionsItem label="课程简介">
           <span class="whitespace-pre-wrap break-all">{{ displayText(detailCourse.description) }}</span>
@@ -470,7 +548,7 @@ onMounted(loadCourses);
       @update:show="handleModalChange"
     >
       <p v-if="editingCourse" class="mb-16px text-14px" style="color: var(--eams-muted)">
-        课程 ID：{{ editingCourse.id }} · 当前状态：{{ courseStatus(editingCourse.status) }}
+        课程 ID：{{ editingCourse.id }} · 当前状态：{{ courseStatus(editingCourse) }}
       </p>
       <NForm ref="formRef" :model="form" :rules="rules" :disabled="saving" label-placement="top">
         <NFormItem label="课程名称" path="courseName">
@@ -497,31 +575,46 @@ onMounted(loadCourses);
       </template>
     </NModal>
     <NModal
-      v-if="statusCourse"
+      v-if="statusTarget"
       :show="true"
       preset="card"
-      :title="statusCourse.status === 1 ? '下架课程' : '上架课程'"
+      :title="statusActionLabel(statusTarget.action, statusTarget.course)"
       class="w-480px max-w-95vw"
       :mask-closable="!statusSaving"
       :close-on-esc="!statusSaving"
       :closable="!statusSaving"
       @update:show="handleStatusVisible"
     >
-      <p class="break-all leading-7">
-        确定{{ statusCourse.status === 1 ? '下架' : '上架' }}课程「{{ statusCourse.courseName }}」吗？
-      </p>
+      <p class="break-words leading-7">{{ statusTarget.course.courseName }}</p>
       <p class="mt-8px text-14px" style="color: var(--eams-muted)">
-        {{ statusCourse.status === 1 ? '下架后可再次上架。' : '确认后课程状态将变为上架。' }}
+        {{ statusDescription[statusTarget.action] }}
+      </p>
+      <div v-if="statusTarget.action === 'moderate'" class="mt-16px">
+        <p class="mb-8px text-14px">下架原因</p>
+        <NInput
+          v-model:value="moderationReason"
+          type="textarea"
+          placeholder="说明需要整改的内容"
+          :input-props="{ 'aria-label': '下架原因' }"
+          :maxlength="200"
+          :autosize="{ minRows: 3, maxRows: 6 }"
+          :disabled="statusSaving"
+          show-count
+        />
+      </div>
+      <p v-if="statusTarget.action === 'release'" class="mt-12px whitespace-pre-wrap break-words text-14px">
+        下架原因：{{ statusTarget.course.moderationReason }}
       </p>
       <template #footer>
         <NSpace justify="end">
           <NButton :disabled="statusSaving" @click="closeStatus">取消</NButton>
           <NButton
-            :type="statusCourse.status === 1 ? 'warning' : 'primary'"
+            :type="statusTarget.action === 'offShelf' || statusTarget.action === 'moderate' ? 'warning' : 'primary'"
             :loading="statusSaving"
+            :disabled="statusTarget.action === 'moderate' && !moderationReason.trim()"
             @click="changeStatus"
           >
-            {{ statusCourse.status === 1 ? '确认下架' : '确认上架' }}
+            确认{{ statusActionLabel(statusTarget.action, statusTarget.course) }}
           </NButton>
         </NSpace>
       </template>

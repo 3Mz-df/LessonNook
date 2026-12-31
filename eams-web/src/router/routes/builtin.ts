@@ -36,6 +36,12 @@ export function createBuiltinVueRoutes() {
       path: '/shop/:id?',
       component: () => import('@/pages/catalog/index.vue'),
       meta: { title: '课程套餐', constant: true }
+    },
+    {
+      name: 'learning',
+      path: '/learning/:courseId?',
+      component: () => import('@/pages/learning/index.vue'),
+      meta: { title: '我的课程', roles: ['LEARNER', 'CREATOR'], hideInTab: true }
     }
   ];
 }

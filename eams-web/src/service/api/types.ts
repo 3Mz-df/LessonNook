@@ -51,6 +51,7 @@ export interface Course {
   courseName: string;
   description: string | null;
   status: number;
+  moderationReason: string | null;
   createTime: string | null;
   updateTime: string | null;
 }

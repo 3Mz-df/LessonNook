@@ -5,6 +5,8 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.eams.common.api.PageResult;
+import com.eams.common.context.UserContext;
+import com.eams.common.enums.PlatformRole;
 import com.eams.common.enums.ResultCode;
 import com.eams.common.exception.BizException;
 import com.eams.course.dto.CourseAddDTO;
@@ -154,6 +156,9 @@ public class EduCourseServiceImpl
     @Transactional
     public void publishedCourse(Long id){
         EduCourse course = contentAccess.lockOwnedCourse(id);
+        if (course.getModerationReason() != null) {
+            throw new BizException(ResultCode.FORBIDDEN, "课程已被平台下架，请等待管理员解除发布限制");
+        }
         Integer currentStatus = course.getStatus();
 
         //检查是否有值
@@ -185,33 +190,59 @@ public class EduCourseServiceImpl
         }
     }
 
-    /**
-     * 课程状态（下架）
-     * @param id
-     */
     @Override
     @Transactional
-    public void offShelfCourse(Long id){
+    public void offShelfCourse(Long id, String reason) {
         EduCourse course = contentAccess.lockCourse(id);
-        Integer currentStatus = course.getStatus();
-        if (currentStatus == null){
+        boolean admin = UserContext.requireLogin().getPlatformRole() == PlatformRole.ADMIN;
+        Integer status = course.getStatus();
+        if (course.getModerationReason() != null) {
+            throw new BizException("课程已被平台下架，请勿重复操作");
+        }
+        if (status == null) {
             throw new BizException("课程状态异常，无法下架");
         }
-        if (currentStatus == CourseStatus.OFF_SHELF.getCode()){
+        if (!admin && status == CourseStatus.OFF_SHELF.getCode()) {
             throw new BizException("课程已下架，请勿重复操作");
         }
-        if (currentStatus != CourseStatus.PUBLISHED.getCode()){
+        if (status != CourseStatus.PUBLISHED.getCode() && status != CourseStatus.OFF_SHELF.getCode()) {
             throw new BizException("当前课程状态不允许下架");
         }
-        LambdaUpdateWrapper<EduCourse> wrapper = new LambdaUpdateWrapper<>();
-        wrapper.eq(EduCourse::getId,id)
-                .eq(EduCourse::getStatus,currentStatus)
-                .set(EduCourse::getStatus,CourseStatus.OFF_SHELF.getCode())
-                .set(EduCourse::getUpdateTime,LocalDateTime.now());
+        if (admin && (reason == null || reason.isBlank())) {
+            throw new BizException(ResultCode.VALIDATE_FAILED, "请填写下架原因");
+        }
 
-        boolean updated = this.update(wrapper);
-        if (!updated){
+        // 和上架、解除限制使用同一条课程行锁：下架状态与限制原因一起提交。
+        LambdaUpdateWrapper<EduCourse> wrapper = new LambdaUpdateWrapper<>();
+        wrapper.eq(EduCourse::getId, id)
+                .eq(EduCourse::getStatus, status)
+                .set(EduCourse::getStatus, CourseStatus.OFF_SHELF.getCode())
+                .set(EduCourse::getUpdateTime, LocalDateTime.now());
+        if (admin) {
+            wrapper.set(EduCourse::getModerationReason, reason.strip());
+        }
+        if (!this.update(wrapper)) {
             throw new BizException("课程下架失败，请刷新后重试");
+        }
+    }
+
+    @Override
+    @Transactional
+    public void releaseModeration(Long id) {
+        UserContext.requirePlatformAdmin();
+        EduCourse course = contentAccess.lockCourse(id);
+        if (course.getModerationReason() == null) {
+            throw new BizException("课程没有待解除的发布限制");
+        }
+
+        // 只清除限制标记；管理员解除限制不会替作者上架。
+        LambdaUpdateWrapper<EduCourse> wrapper = new LambdaUpdateWrapper<>();
+        wrapper.eq(EduCourse::getId, id)
+                .eq(EduCourse::getStatus, CourseStatus.OFF_SHELF.getCode())
+                .set(EduCourse::getModerationReason, null)
+                .set(EduCourse::getUpdateTime, LocalDateTime.now());
+        if (!this.update(wrapper)) {
+            throw new BizException("解除发布限制失败，请刷新后重试");
         }
     }
 
@@ -224,6 +255,9 @@ public class EduCourseServiceImpl
     public void deleteCourse(Long id) {
         // 先锁住课程。并发新增关联时，外键检查也需要访问这条记录。
         EduCourse course = contentAccess.lockOwnedCourse(id);
+        if (course.getModerationReason() != null) {
+            throw new BizException(ResultCode.FORBIDDEN, "平台下架的课程需先解除限制才能删除");
+        }
         Integer currentStatus = course.getStatus();
 
         //检查课程状态

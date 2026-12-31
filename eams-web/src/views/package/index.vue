@@ -10,6 +10,7 @@ import { useAuthStore } from '@/store/modules/auth';
 import PackageAction from './modules/package-action.vue';
 import PackageDetail from './modules/package-detail.vue';
 import PackageEditor from './modules/package-editor.vue';
+import PackageShare from './modules/package-share.vue';
 
 defineOptions({ name: 'CoursePackage' });
 
@@ -25,6 +26,7 @@ const queryFilters = reactive({ keyword: '', status: null as number | null });
 const editorOpen = ref(false);
 const editingPackage = shallowRef<CoursePackage | null>(null);
 const detailPackage = shallowRef<CoursePackage | null>(null);
+const sharingPackage = shallowRef<CoursePackage | null>(null);
 const opening = shallowRef<{ id: number; mode: 'detail' | 'edit' } | null>(null);
 const actionTarget = shallowRef<{ packageData: CoursePackage; action: 'publish' | 'offShelf' | 'delete' } | null>(null);
 const actionBlocked = computed(
@@ -33,6 +35,7 @@ const actionBlocked = computed(
     opening.value !== null ||
     editorOpen.value ||
     detailPackage.value !== null ||
+    sharingPackage.value !== null ||
     actionTarget.value !== null
 );
 const pagination = reactive({
@@ -86,7 +89,7 @@ const columns = computed<DataTableColumns<CoursePackage>>(() => [
   {
     title: '操作',
     key: 'actions',
-    width: 280,
+    width: 310,
     // 窄屏下允许操作列随表格滚动，避免遮住套餐名称等内容。
     fixed: appStore.isMobile ? undefined : 'right',
     render: row =>
@@ -120,6 +123,21 @@ const columns = computed<DataTableColumns<CoursePackage>>(() => [
                       onClick: () => openPackage(row.id, 'edit')
                     },
                     { default: () => '编辑' }
+                  )
+                ]
+              : []),
+            ...(isCreator.value && row.status === 1
+              ? [
+                  h(
+                    NButton,
+                    {
+                      size: 'small',
+                      quaternary: true,
+                      type: 'primary',
+                      disabled: actionBlocked.value,
+                      onClick: () => openShare(row)
+                    },
+                    { default: () => '分享' }
                   )
                 ]
               : []),
@@ -244,6 +262,15 @@ function closeDetail() {
   detailPackage.value = null;
 }
 
+function openShare(packageData: CoursePackage) {
+  if (actionBlocked.value || !isCreator.value || packageData.status !== 1) return;
+  sharingPackage.value = packageData;
+}
+
+function closeShare() {
+  sharingPackage.value = null;
+}
+
 async function openPackage(id: number, mode: 'detail' | 'edit') {
   if (actionBlocked.value) return;
   opening.value = { id, mode };
@@ -342,7 +369,7 @@ onMounted(loadPackages);
         :loading="loading"
         :row-key="rowKey"
         :pagination="pagination"
-        :scroll-x="1370"
+        :scroll-x="1400"
         @update:page="changePage"
         @update:page-size="changePageSize"
       />
@@ -355,6 +382,7 @@ onMounted(loadPackages);
       @saved="handleSaved"
     />
     <PackageDetail v-if="detailPackage" :package-data="detailPackage" @close="closeDetail" />
+    <PackageShare v-if="sharingPackage" :package-data="sharingPackage" @close="closeShare" />
     <PackageAction
       v-if="actionTarget"
       :package-data="actionTarget.packageData"

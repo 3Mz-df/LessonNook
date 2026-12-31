@@ -35,8 +35,16 @@ export function fetchPublishCourse(id: number) {
   return courseRequest<void>({ url: `/course/${id}/publish`, method: 'put' });
 }
 
-export function fetchOffShelfCourse(id: number) {
-  return courseRequest<void>({ url: `/course/${id}/offShelf`, method: 'put' });
+export function fetchOffShelfCourse(id: number, reason?: string) {
+  return courseRequest<void>({
+    url: `/course/${id}/offShelf`,
+    method: 'put',
+    data: reason === undefined ? undefined : { reason }
+  });
+}
+
+export function fetchReleaseCourseModeration(id: number) {
+  return courseRequest<void>({ url: `/course/${id}/moderation`, method: 'delete' });
 }
 
 export function fetchDeleteCourse(id: number) {

@@ -5,6 +5,7 @@ import { useLoading } from '@sa/hooks';
 import { localStg } from '@/utils/storage';
 import { fetchGetUserInfo, fetchLogin } from '@/service/api';
 import type { LoginMode } from '@/service/api';
+import { closePlaybackSession } from '@/service/api/learning';
 import { $t } from '@/locales';
 import { useRouterPush } from '@/hooks/common/router';
 import { SetupStoreId } from '@/enum';
@@ -38,11 +39,14 @@ export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
 
   /** Is login */
   const isLogin = computed(() => Boolean(token.value));
+  const canLearn = computed(
+    () => isLogin.value && userInfo.roles.some(role => role === 'LEARNER' || role === 'CREATOR')
+  );
 
   /** Reset auth store */
   async function resetStore() {
     recordUserId();
-
+    void closePlaybackSession();
     clearAuthStorage();
 
     authStore.$reset();
@@ -108,13 +112,11 @@ export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
       if (pass) {
         // Check if the tab needs to be cleared
         const isClear = checkTabClear();
-        let needRedirect = redirect;
-
-        if (isClear) {
-          // If the tab needs to be cleared,it means we don't need to redirect.
-          needRedirect = false;
-        }
-        await redirectFromLogin(needRedirect);
+        const destination = route.query.redirect;
+        const isLearningDestination =
+          typeof destination === 'string' && /^\/(?:shop|learning)(?:\/[1-9]\d*)?(?:\?|$)/.test(destination);
+        // 从课程目录登录时回到原套餐，即使这是该账号首次登录。
+        await redirectFromLogin(redirect && (!isClear || isLearningDestination));
 
         window.$notification?.success({
           title: $t('page.login.common.loginSuccess'),
@@ -178,6 +180,7 @@ export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
     userInfo,
     isStaticSuper,
     isLogin,
+    canLearn,
     loginLoading,
     resetStore,
     login,

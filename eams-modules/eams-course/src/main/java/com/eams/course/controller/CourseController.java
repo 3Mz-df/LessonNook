@@ -3,6 +3,7 @@ package com.eams.course.controller;
 import com.eams.common.api.PageResult;
 import com.eams.common.api.Result;
 import com.eams.course.dto.CourseAddDTO;
+import com.eams.course.dto.CourseOffShelfDTO;
 import com.eams.course.dto.CourseQueryDTO;
 import com.eams.course.dto.CourseUpdateDTO;
 import com.eams.course.entity.EduCourse;
@@ -72,8 +73,15 @@ public class CourseController {
     }
     //下架
     @PutMapping("/{id}/offShelf")
-    public Result<Void> offShelf(@PathVariable("id") Long id) {
-        eduCourseService.offShelfCourse(id);
+    public Result<Void> offShelf(@PathVariable("id") Long id,
+                                 @Valid @RequestBody(required = false) CourseOffShelfDTO input) {
+        eduCourseService.offShelfCourse(id, input == null ? null : input.reason());
+        return Result.success();
+    }
+
+    @DeleteMapping("/{id}/moderation")
+    public Result<Void> releaseModeration(@PathVariable("id") Long id) {
+        eduCourseService.releaseModeration(id);
         return Result.success();
     }
 

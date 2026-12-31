@@ -77,6 +77,7 @@ onMounted(refresh);
         </NDescriptions>
         <NSpace>
           <RouterLink to="/shop"><NButton tag="span">浏览课程套餐</NButton></RouterLink>
+          <RouterLink to="/learning"><NButton tag="span" type="primary">我的课程</NButton></RouterLink>
           <RouterLink v-if="isCreator" :to="{ name: 'course' }">
             <NButton tag="span" type="primary">进入创作者工作台</NButton>
           </RouterLink>

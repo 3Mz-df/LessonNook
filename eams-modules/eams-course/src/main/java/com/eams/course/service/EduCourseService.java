@@ -29,8 +29,11 @@ public interface EduCourseService extends IService<EduCourse> {
 
     //课程状态 上架
     void publishedCourse(Long id);
-    //课程状态 下架
-    void offShelfCourse(Long id);
+    // 课程下架；平台下架同时记录原因和发布限制。
+    void offShelfCourse(Long id, String reason);
+
+    // 解除发布限制，课程仍保持下架。
+    void releaseModeration(Long id);
 
     //删除课程
     void deleteCourse(Long id);

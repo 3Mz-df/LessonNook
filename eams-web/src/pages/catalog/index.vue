@@ -3,9 +3,11 @@ import { computed, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { fetchCatalogPackage, fetchCatalogPackages } from '@/service/api/catalog';
 import type { CatalogPackage, CatalogPackageDetail } from '@/service/api/catalog';
+import { enrollCourse, fetchEnrolledCourseIds } from '@/service/api/learning';
 import type { PageResult } from '@/service/api/types';
-import { $t } from '@/locales';
 import { useAuthStore } from '@/store/modules/auth';
+import CatalogLessonOutline from './catalog-lesson-outline.vue';
+import CatalogShell from './catalog-shell.vue';
 
 defineOptions({ name: 'CatalogPage' });
 
@@ -22,10 +24,16 @@ const packageDetail = shallowRef<CatalogPackageDetail | null>(null);
 const loading = ref(true);
 const loadError = ref('');
 const reloadCount = ref(0);
+const enrollmentRetry = ref(0);
+const enrollmentLoading = ref(false);
+const enrollmentError = ref('');
+const enrollingId = ref<number | null>(null);
+const enrolledIds = shallowRef(new Set<number>());
+const loginToClaim = computed(() => ({ path: '/login', query: { redirect: route.fullPath } }));
 const currency = new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY' });
 
 function formatPrice(price: number) {
-  return currency.format(price);
+  return price === 0 ? '免费' : currency.format(price);
 }
 
 function changePage(page: number) {
@@ -75,154 +83,137 @@ watch(
   },
   { immediate: true }
 );
+
+watch(
+  [packageId, () => authStore.canLearn, () => authStore.token, enrollmentRetry],
+  async ([id, canLearn], _previous, onCleanup) => {
+    const request = new AbortController();
+    onCleanup(() => request.abort());
+    enrolledIds.value = new Set();
+    enrollmentError.value = '';
+    enrollmentLoading.value = false;
+    if (!id || !canLearn || !/^[1-9][0-9]*$/.test(id)) return;
+
+    enrollmentLoading.value = true;
+    const result = await fetchEnrolledCourseIds(id, request.signal);
+    if (request.signal.aborted) return;
+    if (result.error === null) enrolledIds.value = new Set(result.data);
+    else enrollmentError.value = result.error;
+    enrollmentLoading.value = false;
+  },
+  { immediate: true }
+);
+
+async function claim(courseId: number) {
+  const id = packageId.value;
+  const token = authStore.token;
+  if (!id || !authStore.canLearn || enrollingId.value !== null || packageDetail.value?.packageInfo.price !== 0) return;
+
+  enrollingId.value = courseId;
+  try {
+    const result = await enrollCourse(id, courseId);
+    if (result.error !== null || packageId.value !== id || authStore.token !== token) return;
+    enrolledIds.value = new Set([...enrolledIds.value, courseId]);
+    window.$message?.success('领取成功，已加入我的课程');
+  } finally {
+    enrollingId.value = null;
+  }
+}
 </script>
 
 <template>
-  <div class="catalog-page">
-    <header class="catalog-header">
-      <div class="catalog-width catalog-header-inner">
-        <RouterLink to="/shop" class="catalog-brand" :aria-label="$t('system.title')">
-          <SystemLogo class="size-32px shrink-0" aria-hidden="true" />
-          <span class="catalog-brand-text">
-            <strong>{{ $t('system.brandName') }}</strong>
-            <span class="catalog-brand-subtitle">{{ $t('system.brandSubtitle') }}</span>
-          </span>
-        </RouterLink>
-        <NSpace :size="16" align="center">
-          <RouterLink v-if="packageId" to="/shop" class="catalog-link">返回课程套餐</RouterLink>
-          <RouterLink v-if="authStore.isLogin" to="/" class="catalog-link">返回首页</RouterLink>
-          <RouterLink v-else to="/login" class="catalog-link">登录 / 注册</RouterLink>
-        </NSpace>
-      </div>
-    </header>
+  <CatalogShell :busy="loading">
+    <h1 v-if="!packageId" class="catalog-title">课程套餐</h1>
 
-    <main class="catalog-width catalog-content" :aria-busy="loading">
-      <h1 v-if="!packageId" class="catalog-title">课程套餐</h1>
+    <div v-if="loading" class="catalog-state" role="status">加载中…</div>
+    <div v-else-if="loadError" class="catalog-state" role="alert">
+      <p>{{ loadError }}</p>
+      <NButton size="small" @click="retry">重试</NButton>
+    </div>
 
-      <div v-if="loading" class="catalog-state" role="status">加载中…</div>
-      <div v-else-if="loadError" class="catalog-state" role="alert">
-        <p>{{ loadError }}</p>
-        <NButton size="small" @click="retry">重试</NButton>
+    <article v-else-if="packageDetail">
+      <div class="catalog-summary">
+        <h1 class="catalog-title">{{ packageDetail.packageInfo.packageName }}</h1>
+        <p v-if="packageDetail.packageInfo.description" class="catalog-description">
+          {{ packageDetail.packageInfo.description }}
+        </p>
+        <p class="catalog-price">{{ formatPrice(packageDetail.packageInfo.price) }}</p>
       </div>
 
-      <article v-else-if="packageDetail">
-        <div class="catalog-summary">
-          <h1 class="catalog-title">{{ packageDetail.packageInfo.packageName }}</h1>
-          <p v-if="packageDetail.packageInfo.description" class="catalog-description">
-            {{ packageDetail.packageInfo.description }}
-          </p>
-          <p class="catalog-price">{{ formatPrice(packageDetail.packageInfo.price) }}</p>
-        </div>
-
-        <h2 class="catalog-section-title">课程目录</h2>
-        <ul v-if="packageDetail.courses.length" class="catalog-courses">
-          <li v-for="course in packageDetail.courses" :key="course.id" class="catalog-course">
+      <h2 class="catalog-section-title">课程目录</h2>
+      <NAlert v-if="enrollmentError" type="warning" class="catalog-enrollment-error">
+        暂时无法查询领取状态。
+        <NButton text type="primary" @click="enrollmentRetry += 1">重试</NButton>
+      </NAlert>
+      <ul v-if="packageDetail.courses.length" class="catalog-courses">
+        <li v-for="course in packageDetail.courses" :key="course.id" class="catalog-course">
+          <div>
             <h3>{{ course.courseName }}</h3>
             <p v-if="course.description" class="catalog-description">{{ course.description }}</p>
-          </li>
-        </ul>
-        <div v-else class="catalog-state">暂无已上架课程</div>
-      </article>
+          </div>
+          <div class="catalog-course-action">
+            <template v-if="enrolledIds.has(course.id)">
+              <span class="catalog-enrolled">已领取</span>
+              <RouterLink class="catalog-link" :to="`/learning/${course.id}`">去学习 →</RouterLink>
+            </template>
+            <span v-else-if="enrollmentLoading" class="catalog-description">查询中…</span>
+            <span v-else-if="packageDetail.packageInfo.price !== 0" class="catalog-description">暂未开放购买</span>
+            <RouterLink v-else-if="!authStore.isLogin" class="catalog-link" :to="loginToClaim">登录后领取</RouterLink>
+            <NButton
+              v-else-if="authStore.canLearn && !enrollmentError"
+              type="primary"
+              size="small"
+              :disabled="enrollingId !== null && enrollingId !== course.id"
+              :loading="enrollingId === course.id"
+              @click="claim(course.id)"
+            >
+              免费领取
+            </NButton>
+          </div>
+          <CatalogLessonOutline :course-id="course.id" />
+        </li>
+      </ul>
+      <div v-else class="catalog-state">暂无已上架课程</div>
+    </article>
 
-      <template v-else-if="pageResult">
-        <ul v-if="pageResult.list.length" class="catalog-grid">
-          <li v-for="item in pageResult.list" :key="item.id">
-            <RouterLink :to="`/shop/${item.id}`" class="catalog-card">
-              <h2>{{ item.packageName }}</h2>
-              <p v-if="item.description" class="catalog-description">{{ item.description }}</p>
-              <div class="catalog-card-footer">
-                <span class="catalog-price">{{ formatPrice(item.price) }}</span>
-                <span class="catalog-link">
-                  查看详情
-                  <span aria-hidden="true">→</span>
-                </span>
-              </div>
-            </RouterLink>
-          </li>
-        </ul>
-        <div v-else class="catalog-state">
-          <p>{{ pageResult.total ? '当前页没有套餐' : '暂无已上架套餐' }}</p>
-          <RouterLink v-if="pageResult.total" to="/shop" class="catalog-link">返回第一页</RouterLink>
-        </div>
-        <NPagination
-          v-if="pageResult.pages > 1 && pageResult.list.length"
-          class="catalog-pagination"
-          :page="pageResult.pageNum"
-          :page-count="pageResult.pages"
-          :page-slot="5"
-          @update:page="changePage"
-        />
-      </template>
-    </main>
-  </div>
+    <template v-else-if="pageResult">
+      <ul v-if="pageResult.list.length" class="catalog-grid">
+        <li v-for="item in pageResult.list" :key="item.id">
+          <RouterLink :to="`/shop/${item.id}`" class="catalog-card">
+            <h2>{{ item.packageName }}</h2>
+            <p v-if="item.description" class="catalog-description">{{ item.description }}</p>
+            <div class="catalog-card-footer">
+              <span class="catalog-price">{{ formatPrice(item.price) }}</span>
+              <span class="catalog-link">
+                查看详情
+                <span aria-hidden="true">→</span>
+              </span>
+            </div>
+          </RouterLink>
+        </li>
+      </ul>
+      <div v-else class="catalog-state">
+        <p>{{ pageResult.total ? '当前页没有套餐' : '暂无已上架套餐' }}</p>
+        <RouterLink v-if="pageResult.total" to="/shop" class="catalog-link">返回第一页</RouterLink>
+      </div>
+      <NPagination
+        v-if="pageResult.pages > 1 && pageResult.list.length"
+        class="catalog-pagination"
+        :page="pageResult.pageNum"
+        :page-count="pageResult.pages"
+        :page-slot="5"
+        @update:page="changePage"
+      />
+    </template>
+  </CatalogShell>
 </template>
 
 <style scoped>
-.catalog-page {
-  --catalog-bg: #f5f6f2;
-  --catalog-surface: #fff;
-  --catalog-text: #192723;
-  --catalog-muted: #52635d;
-  --catalog-line: #dce4df;
-  --catalog-accent: #126b56;
-  min-height: 100dvh;
-  background: var(--catalog-bg);
-  color: var(--catalog-text);
-}
-
-:global(.dark .catalog-page) {
-  --catalog-bg: #101614;
-  --catalog-surface: #19211e;
-  --catalog-text: #edf3ef;
-  --catalog-muted: #aebdb6;
-  --catalog-line: #303c36;
-  --catalog-accent: #8ed2b9;
-}
-
-.catalog-width {
-  width: min(1080px, calc(100% - 36px));
-  margin-inline: auto;
-}
-
-.catalog-header {
-  border-bottom: 1px solid var(--catalog-line);
-  background: var(--catalog-surface);
-}
-
-.catalog-header-inner,
-.catalog-brand,
 .catalog-card-footer {
   display: flex;
   align-items: center;
-  gap: 12px;
-}
-
-.catalog-header-inner,
-.catalog-card-footer {
   justify-content: space-between;
-}
-
-.catalog-header-inner {
-  min-height: 66px;
-}
-
-.catalog-brand-text {
-  display: grid;
-  gap: 2px;
-  font-family: var(--eams-display-font);
-  font-size: 19px;
-  line-height: 1.25;
-  letter-spacing: 0.06em;
-}
-
-.catalog-brand-subtitle {
-  color: var(--catalog-muted);
-  font-size: 11px;
-  letter-spacing: 0.04em;
-}
-
-.catalog-content {
-  padding-block: clamp(28px, 6vw, 64px);
+  gap: 12px;
 }
 
 .catalog-title {
@@ -261,7 +252,6 @@ watch(
   border-color: var(--catalog-accent);
 }
 
-.catalog-brand:focus-visible,
 .catalog-link:focus-visible,
 .catalog-card:focus-visible {
   outline: 2px solid var(--catalog-accent);
@@ -319,7 +309,36 @@ watch(
 }
 
 .catalog-course {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
   padding: 18px 22px;
+}
+
+.catalog-course > div:first-child {
+  flex: 1 1 280px;
+  min-width: 0;
+}
+
+.catalog-course-action {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.catalog-enrolled {
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: var(--catalog-active-bg);
+  color: var(--catalog-accent);
+  font-size: 12px;
+}
+
+.catalog-enrollment-error {
+  margin-bottom: 12px;
 }
 
 .catalog-course + .catalog-course {

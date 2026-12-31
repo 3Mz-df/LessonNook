@@ -28,3 +28,13 @@ export function getPackagePriceError(value: string) {
   if (Number(price) > 99999999.99) return '套餐价格不能超过 99999999.99 元';
   return null;
 }
+
+/** 将后端保存的秒数显示为播放器时间。 */
+export function formatPlaybackTime(seconds: number) {
+  const total = Math.max(0, Math.floor(seconds));
+  const parts = [Math.floor(total / 3600), Math.floor(total / 60) % 60, total % 60];
+  return parts
+    .slice(parts[0] ? 0 : 1)
+    .map(part => String(part).padStart(2, '0'))
+    .join(':');
+}

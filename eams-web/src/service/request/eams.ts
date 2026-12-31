@@ -47,6 +47,7 @@ export function createEamsClient(options: ClientOptions) {
 
       return { data: response.data.data, error: null };
     } catch (error: unknown) {
+      if (config.signal?.aborted) return { data: null, error: '请求已取消' };
       if (isAxiosError<Partial<EamsResponse<unknown>>>(error)) {
         const message = error.response?.data?.message;
         if (message) return fail(message, error.response?.status === 401);

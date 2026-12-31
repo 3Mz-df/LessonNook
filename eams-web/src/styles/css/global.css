@@ -12,6 +12,7 @@ body,
 html {
   overflow-x: hidden;
   color: rgb(var(--base-text-color));
+  font-family: var(--eams-text-font);
 }
 
 :root {
@@ -22,7 +23,10 @@ html {
   --eams-heading: #2b352b;
   --eams-muted: #737c6f;
   --eams-shadow: 0 6px 24px rgba(36, 47, 35, 0.025);
-  --eams-display-font: 'STKaiti', 'KaiTi', 'Noto Serif SC', 'Songti SC', serif;
+  --eams-text-font:
+    'Noto Sans SC', 'Source Han Sans SC', 'Source Han Sans CN', 'Heiti SC', 'SimHei', 'Microsoft YaHei', 'PingFang SC',
+    Arial, sans-serif;
+  --eams-display-font: var(--eams-text-font);
 }
 
 html.dark {
@@ -35,8 +39,9 @@ html.dark {
   --eams-shadow: 0 8px 28px rgba(0, 0, 0, 0.08);
 }
 
-body {
-  font-family: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+/* 覆盖 Naive UI 运行时给 body 注入的默认字体。 */
+html body {
+  font-family: inherit;
   -webkit-font-smoothing: antialiased;
 }
 

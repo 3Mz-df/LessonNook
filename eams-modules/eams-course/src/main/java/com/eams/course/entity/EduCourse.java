@@ -31,6 +31,9 @@ public class EduCourse {
     //课程状态 0草稿 1上架 2下架
     private Integer status; //course.getStatus();
 
+    // 非空表示平台限制发布，只有管理员可以解除。
+    private String moderationReason;
+
     //创建时间
     private LocalDateTime createTime; //course.getCreateTime();
 
