@@ -45,7 +45,24 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build and publish versioned images
+      - name: Build versioned images
+        run: docker compose -f deploy/compose.yaml build migrate system course web
+      - name: Publish versioned images individually
+        shell: bash
         run: |
-          docker compose -f deploy/compose.yaml build migrate system course web
-          docker compose -f deploy/compose.yaml push migrate system course web
+          failed=()
+          for service in web course system migrate; do
+            image="${COURSECREATION_IMAGE_PREFIX}-${service}:${COURSECREATION_VERSION}"
+            echo "::group::Push ${service}: ${image}"
+            if docker image push "$image"; then
+              echo "Published ${image}"
+            else
+              failed+=("$service")
+              echo "::error title=GHCR push failed::${image}"
+            fi
+            echo "::endgroup::"
+          done
+          if ((${#failed[@]})); then
+            printf "GHCR push failed for: %s\n" "${failed[*]}"
+            exit 1
+          fi
