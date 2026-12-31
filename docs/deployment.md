@@ -60,12 +60,13 @@ SOURCE db/migrations/003_add_platform_roles_and_content_owners.sql;
 SOURCE db/migrations/004_add_creator_applications.sql;
 SOURCE db/migrations/005_add_course_learning.sql;
 SOURCE db/migrations/006_add_course_moderation.sql;
+SOURCE db/migrations/007_add_public_course_details.sql;
 
 CREATE USER 'eams_app'@'127.0.0.1' IDENTIFIED BY 'YOUR_DB_PASSWORD';
 GRANT SELECT, INSERT, UPDATE, DELETE ON eams.* TO 'eams_app'@'127.0.0.1';
 ```
 
-已有库请先[备份](recovery.md)，再核对实际表结构，按编号只执行缺失的迁移。例如已经执行到 `004` 的库，只补 `005` 和 `006`，无需重建库或应用账号。已有完整备份可恢复到另一套空库后先验证。空库脚本只建表，没有预置课程、用户或默认管理员密码。
+已有库请先[备份](recovery.md)，再核对实际表结构，按编号只执行缺失的迁移。例如已经执行到 `006` 的库，只补 `007`，无需重建库或应用账号。已有完整备份可恢复到另一套空库后先验证。空库脚本只建表，没有预置课程、用户或默认管理员密码。
 
 ## 填写私有配置
 

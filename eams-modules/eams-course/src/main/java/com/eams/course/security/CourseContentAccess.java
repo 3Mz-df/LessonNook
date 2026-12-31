@@ -27,6 +27,11 @@ public class CourseContentAccess {
         return requireCreator().getUserId();
     }
 
+    public EduCourse requireOwnedCourse(Long id) {
+        requireCreator();
+        return requireCourse(id);
+    }
+
     public LambdaQueryWrapper<EduCourse> visibleCourses() {
         UserInfo actor = requireContentManager();
         return new LambdaQueryWrapper<EduCourse>()

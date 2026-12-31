@@ -25,6 +25,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * 课程业务实现
@@ -54,17 +55,14 @@ public class EduCourseServiceImpl
      */
     @Override
     public Long addCourse(CourseAddDTO courseAddDTO) {
-        //创建课程对象 保存到数据库
         EduCourse course = new EduCourse();
-        //请求参数对象的数据复制到实体对象 逻辑搞清楚
         course.setOwnerUserId(contentAccess.ownerForNewContent());
-        course.setCourseName(courseAddDTO.getCourseName());
+        course.setCourseName(courseAddDTO.getCourseName().strip());
         course.setDescription(courseAddDTO.getDescription());
-        //新课程默认保存为草稿
-        course.setStatus(0);
-        //新增方法
-        save(course);
-        //数据库自动生成的id
+        course.setAudience(stripOptional(courseAddDTO.getAudience()));
+        course.setLearningObjectives(stripOptional(courseAddDTO.getLearningObjectives()));
+        course.setStatus(CourseStatus.DRAFT.getCode());
+        if (!save(course)) throw new BizException("课程添加失败，请稍后重试");
         return course.getId();
     }
 
@@ -127,11 +125,9 @@ public class EduCourseServiceImpl
     public void updateCourse(CourseUpdateDTO courseUpdateDTO){
         contentAccess.lockOwnedCourse(courseUpdateDTO.getId());
 
-        //简介未传或传入null统一按清空处理
-        String description = courseUpdateDTO.getDescription();
-        if (description == null){
-            description = "";
-        }
+        String description = Objects.requireNonNullElse(courseUpdateDTO.getDescription(), "");
+        String audience = stripOptional(courseUpdateDTO.getAudience());
+        String objectives = stripOptional(courseUpdateDTO.getLearningObjectives());
 
         //指定要修改的记录 要更新的字段
         LambdaUpdateWrapper<EduCourse> wrapper = new LambdaUpdateWrapper<>();
@@ -139,6 +135,8 @@ public class EduCourseServiceImpl
         wrapper.eq(EduCourse::getId, courseUpdateDTO.getId())
                 .set(EduCourse::getCourseName, courseUpdateDTO.getCourseName().trim())
                 .set(EduCourse::getDescription, description)
+                .set(audience != null, EduCourse::getAudience, audience)
+                .set(objectives != null, EduCourse::getLearningObjectives, objectives)
                 .set(EduCourse::getUpdateTime, LocalDateTime.now());
 
         //执行修改
@@ -146,6 +144,10 @@ public class EduCourseServiceImpl
         if(!updated){
             throw new BizException("课程修改失败，请刷新后重试");
         }
+    }
+
+    private String stripOptional(String value) {
+        return value == null ? null : value.strip();
     }
 
     /**

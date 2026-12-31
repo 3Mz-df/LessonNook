@@ -1,35 +1,34 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, watch } from 'vue';
+import { computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { fetchCatalogPackage, fetchCatalogPackages } from '@/service/api/catalog';
 import type { CatalogPackage, CatalogPackageDetail } from '@/service/api/catalog';
-import { enrollCourse, fetchEnrolledCourseIds } from '@/service/api/learning';
 import type { PageResult } from '@/service/api/types';
-import { useAuthStore } from '@/store/modules/auth';
+import type { RequestResult } from '@/service/request/eams';
+import { useRequestResource } from '@/hooks/common/use-request-resource';
+import { isCatalogId, parseCatalogPage } from './shared';
+import CatalogEnrollmentAction from './catalog-enrollment-action.vue';
 import CatalogLessonOutline from './catalog-lesson-outline.vue';
 import CatalogShell from './catalog-shell.vue';
+import { useCatalogEnrollment } from './use-catalog-enrollment';
+import type { EnrollmentSource } from './use-catalog-enrollment';
 
 defineOptions({ name: 'CatalogPage' });
 
+type PackageLocation = { id: string; page: number };
 const route = useRoute();
 const router = useRouter();
-const authStore = useAuthStore();
-const packageId = computed(() => (typeof route.params.id === 'string' && route.params.id ? route.params.id : null));
-const pageNum = computed(() => {
-  const value = typeof route.query.page === 'string' ? Number(route.query.page) : 1;
-  return Number.isSafeInteger(value) && value > 0 ? value : 1;
+const packageId = computed(() => (typeof route.params.id === 'string' ? route.params.id : ''));
+const location = computed<PackageLocation>(() => ({ id: packageId.value, page: parseCatalogPage(route.query.page) }));
+const { data, loading, loadError, reload } = useRequestResource(location, loadCatalog);
+const packageDetail = computed(() => (data.value && 'packageInfo' in data.value ? data.value : null));
+const pageResult = computed(() => (data.value && 'list' in data.value ? data.value : null));
+const enrollmentSource = computed<EnrollmentSource | null>(() => {
+  const info = packageDetail.value?.packageInfo;
+  return info ? { kind: 'package', packageId: info.id, free: info.price === 0 } : null;
 });
-const pageResult = shallowRef<PageResult<CatalogPackage> | null>(null);
-const packageDetail = shallowRef<CatalogPackageDetail | null>(null);
-const loading = ref(true);
-const loadError = ref('');
-const reloadCount = ref(0);
-const enrollmentRetry = ref(0);
-const enrollmentLoading = ref(false);
-const enrollmentError = ref('');
-const enrollingId = ref<number | null>(null);
-const enrolledIds = shallowRef(new Set<number>());
-const loginToClaim = computed(() => ({ path: '/login', query: { redirect: route.fullPath } }));
+const { enrolledIds, enrollmentLoading, enrollmentError, enrollingId, retryEnrollment, claim } =
+  useCatalogEnrollment(enrollmentSource);
 const currency = new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY' });
 
 function formatPrice(price: number) {
@@ -40,84 +39,12 @@ function changePage(page: number) {
   void router.push({ path: '/shop', query: page === 1 ? undefined : { page } });
 }
 
-function retry() {
-  reloadCount.value += 1;
-}
-
-async function loadDetail(id: string, signal: AbortSignal) {
-  if (!/^[1-9][0-9]*$/.test(id)) {
-    loadError.value = '套餐编号无效';
-    return;
-  }
-  const result = await fetchCatalogPackage(id, signal);
-  // 路由切换时丢弃旧请求，避免上一页的结果盖住当前页。
-  if (signal.aborted) return;
-  packageDetail.value = result.data;
-  loadError.value = result.error ?? '';
-}
-
-async function loadList(page: number, signal: AbortSignal) {
-  const result = await fetchCatalogPackages(page, signal);
-  if (signal.aborted) return;
-  pageResult.value = result.data;
-  loadError.value = result.error ?? '';
-}
-
-watch(
-  [packageId, pageNum, reloadCount],
-  async ([id, page], _previous, onCleanup) => {
-    const request = new AbortController();
-    onCleanup(() => request.abort());
-    loading.value = true;
-    loadError.value = '';
-    pageResult.value = null;
-    packageDetail.value = null;
-
-    if (id) {
-      await loadDetail(id, request.signal);
-    } else {
-      await loadList(page, request.signal);
-    }
-
-    if (!request.signal.aborted) loading.value = false;
-  },
-  { immediate: true }
-);
-
-watch(
-  [packageId, () => authStore.canLearn, () => authStore.token, enrollmentRetry],
-  async ([id, canLearn], _previous, onCleanup) => {
-    const request = new AbortController();
-    onCleanup(() => request.abort());
-    enrolledIds.value = new Set();
-    enrollmentError.value = '';
-    enrollmentLoading.value = false;
-    if (!id || !canLearn || !/^[1-9][0-9]*$/.test(id)) return;
-
-    enrollmentLoading.value = true;
-    const result = await fetchEnrolledCourseIds(id, request.signal);
-    if (request.signal.aborted) return;
-    if (result.error === null) enrolledIds.value = new Set(result.data);
-    else enrollmentError.value = result.error;
-    enrollmentLoading.value = false;
-  },
-  { immediate: true }
-);
-
-async function claim(courseId: number) {
-  const id = packageId.value;
-  const token = authStore.token;
-  if (!id || !authStore.canLearn || enrollingId.value !== null || packageDetail.value?.packageInfo.price !== 0) return;
-
-  enrollingId.value = courseId;
-  try {
-    const result = await enrollCourse(id, courseId);
-    if (result.error !== null || packageId.value !== id || authStore.token !== token) return;
-    enrolledIds.value = new Set([...enrolledIds.value, courseId]);
-    window.$message?.success('领取成功，已加入我的课程');
-  } finally {
-    enrollingId.value = null;
-  }
+function loadCatalog(
+  { id, page }: PackageLocation,
+  signal: AbortSignal
+): Promise<RequestResult<PageResult<CatalogPackage> | CatalogPackageDetail>> {
+  if (!id) return fetchCatalogPackages(page, signal);
+  return isCatalogId(id) ? fetchCatalogPackage(id, signal) : Promise.resolve({ data: null, error: '套餐编号无效' });
 }
 </script>
 
@@ -128,7 +55,7 @@ async function claim(courseId: number) {
     <div v-if="loading" class="catalog-state" role="status">加载中…</div>
     <div v-else-if="loadError" class="catalog-state" role="alert">
       <p>{{ loadError }}</p>
-      <NButton size="small" @click="retry">重试</NButton>
+      <NButton size="small" @click="reload">重试</NButton>
     </div>
 
     <article v-else-if="packageDetail">
@@ -143,33 +70,30 @@ async function claim(courseId: number) {
       <h2 class="catalog-section-title">课程目录</h2>
       <NAlert v-if="enrollmentError" type="warning" class="catalog-enrollment-error">
         暂时无法查询领取状态。
-        <NButton text type="primary" @click="enrollmentRetry += 1">重试</NButton>
+        <NButton text type="primary" @click="retryEnrollment">重试</NButton>
       </NAlert>
       <ul v-if="packageDetail.courses.length" class="catalog-courses">
         <li v-for="course in packageDetail.courses" :key="course.id" class="catalog-course">
           <div>
-            <h3>{{ course.courseName }}</h3>
+            <h3>
+              <RouterLink
+                class="catalog-course-title"
+                :to="{ name: 'catalog-course', params: { courseId: course.id } }"
+              >
+                {{ course.courseName }}
+              </RouterLink>
+            </h3>
             <p v-if="course.description" class="catalog-description">{{ course.description }}</p>
           </div>
-          <div class="catalog-course-action">
-            <template v-if="enrolledIds.has(course.id)">
-              <span class="catalog-enrolled">已领取</span>
-              <RouterLink class="catalog-link" :to="`/learning/${course.id}`">去学习 →</RouterLink>
-            </template>
-            <span v-else-if="enrollmentLoading" class="catalog-description">查询中…</span>
-            <span v-else-if="packageDetail.packageInfo.price !== 0" class="catalog-description">暂未开放购买</span>
-            <RouterLink v-else-if="!authStore.isLogin" class="catalog-link" :to="loginToClaim">登录后领取</RouterLink>
-            <NButton
-              v-else-if="authStore.canLearn && !enrollmentError"
-              type="primary"
-              size="small"
-              :disabled="enrollingId !== null && enrollingId !== course.id"
-              :loading="enrollingId === course.id"
-              @click="claim(course.id)"
-            >
-              免费领取
-            </NButton>
-          </div>
+          <CatalogEnrollmentAction
+            :course-id="course.id"
+            :free="packageDetail.packageInfo.price === 0"
+            :enrolled="enrolledIds.has(course.id)"
+            :loading="enrollmentLoading"
+            :saving="enrollingId === course.id"
+            :disabled="Boolean(enrollmentError) || enrollingId !== null"
+            @claim="claim(course.id)"
+          />
           <CatalogLessonOutline :course-id="course.id" />
         </li>
       </ul>
@@ -322,19 +246,8 @@ async function claim(courseId: number) {
   min-width: 0;
 }
 
-.catalog-course-action {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-}
-
-.catalog-enrolled {
-  padding: 2px 8px;
-  border-radius: 4px;
-  background: var(--catalog-active-bg);
+.catalog-course-title:hover {
   color: var(--catalog-accent);
-  font-size: 12px;
 }
 
 .catalog-enrollment-error {

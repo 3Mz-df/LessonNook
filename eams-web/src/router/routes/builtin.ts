@@ -38,6 +38,18 @@ export function createBuiltinVueRoutes() {
       meta: { title: '课程套餐', constant: true }
     },
     {
+      name: 'catalog-course',
+      path: '/courses/:courseId?',
+      component: () => import('@/pages/catalog/course-page.vue'),
+      meta: { title: '公开课程', constant: true }
+    },
+    {
+      name: 'catalog-creator',
+      path: '/creators/:creatorId',
+      component: () => import('@/pages/catalog/course-page.vue'),
+      meta: { title: '作者主页', constant: true }
+    },
+    {
       name: 'learning',
       path: '/learning/:courseId?',
       component: () => import('@/pages/learning/index.vue'),

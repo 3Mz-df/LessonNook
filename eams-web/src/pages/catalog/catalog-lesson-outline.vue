@@ -1,23 +1,25 @@
 <script setup lang="ts">
-import { ref, shallowRef, useId, watch } from 'vue';
+import { computed, ref, shallowRef, useId, watch } from 'vue';
 import { catalogPreviewURL, fetchCatalogLessons } from '@/service/api/catalog';
 import type { CatalogLesson } from '@/service/api/catalog';
 
 defineOptions({ name: 'CatalogLessonOutline' });
 
-const props = defineProps<{ courseId: number }>();
+const props = defineProps<{ courseId: number; preloaded?: CatalogLesson[] }>();
+const emit = defineEmits<{ reload: [] }>();
 const panelId = useId();
-const expanded = ref(false);
+const expanded = ref(props.preloaded !== undefined);
 const loading = ref(false);
 const loadError = ref('');
 const videoError = ref(false);
 const retryCount = ref(0);
-const lessons = shallowRef<CatalogLesson[]>([]);
+const fetchedLessons = shallowRef<CatalogLesson[]>([]);
+const lessons = computed(() => props.preloaded ?? fetchedLessons.value);
 const selectedLesson = shallowRef<CatalogLesson | null>(null);
 
 watch([expanded, retryCount], async ([open], _previous, onCleanup) => {
   selectedLesson.value = null;
-  if (!open) return;
+  if (!open || props.preloaded !== undefined) return;
 
   // 只在用户展开时查课节，离开或收起时取消旧请求。
   const request = new AbortController();
@@ -26,10 +28,15 @@ watch([expanded, retryCount], async ([open], _previous, onCleanup) => {
   loadError.value = '';
   const result = await fetchCatalogLessons(props.courseId, request.signal);
   if (request.signal.aborted) return;
-  if (result.error === null) lessons.value = result.data;
+  if (result.error === null) fetchedLessons.value = result.data;
   else loadError.value = result.error;
   loading.value = false;
 });
+
+function reloadLessons() {
+  if (props.preloaded !== undefined) emit('reload');
+  else retryCount.value += 1;
+}
 
 function preview(lesson: CatalogLesson) {
   if (!lesson.previewAvailable) return;
@@ -40,14 +47,21 @@ function preview(lesson: CatalogLesson) {
 
 <template>
   <section class="catalog-outline">
-    <NButton text type="primary" :aria-expanded="expanded" :aria-controls="panelId" @click="expanded = !expanded">
+    <NButton
+      v-if="preloaded === undefined"
+      text
+      type="primary"
+      :aria-expanded="expanded"
+      :aria-controls="panelId"
+      @click="expanded = !expanded"
+    >
       {{ expanded ? '收起课节' : '查看课节与试看' }}
     </NButton>
     <div v-show="expanded" :id="panelId" class="outline-panel" :aria-busy="loading">
       <p v-if="loading" class="outline-note" role="status">正在加载课节…</p>
       <div v-else-if="loadError" class="outline-note" role="alert">
         {{ loadError }}
-        <NButton text type="primary" @click="retryCount += 1">重试</NButton>
+        <NButton text type="primary" @click="reloadLessons">重试</NButton>
       </div>
       <p v-else-if="!lessons.length" class="outline-note">暂无课节</p>
       <ol v-else class="outline-list">
@@ -76,7 +90,7 @@ function preview(lesson: CatalogLesson) {
         </div>
         <div v-if="videoError" class="outline-note" role="alert">
           当前视频不可试看。
-          <NButton text type="primary" @click="retryCount += 1">刷新课节</NButton>
+          <NButton text type="primary" @click="reloadLessons">刷新课节</NButton>
         </div>
         <video
           v-else

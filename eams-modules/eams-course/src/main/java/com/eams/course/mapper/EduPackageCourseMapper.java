@@ -20,7 +20,7 @@ public interface EduPackageCourseMapper extends BaseMapper<EduPackageCourse> {
             JOIN edu_course c ON c.id = pc.course_id
             WHERE pc.package_id = #{packageId}
               AND p.status = #{packageStatus}
-              AND c.status = #{courseStatus}
+              AND c.status = #{courseStatus} AND c.moderation_reason IS NULL
               AND p.owner_user_id <=> c.owner_user_id
             ORDER BY c.id
             """)

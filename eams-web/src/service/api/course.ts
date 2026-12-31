@@ -11,8 +11,8 @@ import type {
   PageResult
 } from './types';
 
-export function fetchCourseList() {
-  return courseRequest<Course[]>({ url: '/course/list' });
+export function fetchCourseList(signal?: AbortSignal) {
+  return courseRequest<Course[]>({ url: '/course/list', signal });
 }
 
 export function fetchCoursePage(params: CourseQuery) {
@@ -61,6 +61,10 @@ export function fetchPackagePage(params: PackageQuery) {
 
 export function fetchPackageDetail(id: number) {
   return courseRequest<CoursePackage>({ url: `/package/${id}` });
+}
+
+export function fetchPackageCourses(id: number, signal: AbortSignal) {
+  return courseRequest<Course[]>({ url: `/package/${id}/courses`, signal });
 }
 
 export function fetchUpdatePackage(data: PackageUpdateDTO) {

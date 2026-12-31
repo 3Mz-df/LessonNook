@@ -7,6 +7,8 @@ import { fetchPackageDetail, fetchPackagePage } from '@/service/api';
 import type { CoursePackage } from '@/service/api';
 import { useAppStore } from '@/store/modules/app';
 import { useAuthStore } from '@/store/modules/auth';
+import { canChangePackageCourses } from './modules/shared';
+import type { PackageEditNext } from './modules/shared';
 import PackageAction from './modules/package-action.vue';
 import PackageDetail from './modules/package-detail.vue';
 import PackageEditor from './modules/package-editor.vue';
@@ -27,7 +29,8 @@ const editorOpen = ref(false);
 const editingPackage = shallowRef<CoursePackage | null>(null);
 const detailPackage = shallowRef<CoursePackage | null>(null);
 const sharingPackage = shallowRef<CoursePackage | null>(null);
-const opening = shallowRef<{ id: number; mode: 'detail' | 'edit' } | null>(null);
+type PackageOpenMode = 'detail' | 'edit' | 'publish';
+const opening = shallowRef<{ id: number; mode: PackageOpenMode } | null>(null);
 const actionTarget = shallowRef<{ packageData: CoursePackage; action: 'publish' | 'offShelf' | 'delete' } | null>(null);
 const actionBlocked = computed(
   () =>
@@ -271,7 +274,7 @@ function closeShare() {
   sharingPackage.value = null;
 }
 
-async function openPackage(id: number, mode: 'detail' | 'edit') {
+async function openPackage(id: number, mode: PackageOpenMode) {
   if (actionBlocked.value) return;
   opening.value = { id, mode };
   try {
@@ -284,23 +287,28 @@ async function openPackage(id: number, mode: 'detail' | 'edit') {
     if (mode === 'edit') {
       editingPackage.value = result.data;
       editorOpen.value = true;
-    } else {
+    } else if (mode === 'detail') {
       detailPackage.value = result.data;
+    } else if (isCreator.value && canChangePackageCourses(result.data.status)) {
+      actionTarget.value = { packageData: result.data, action: 'publish' };
     }
   } finally {
     opening.value = null;
   }
 }
 
-async function handleSaved() {
+async function handleSaved(id: number, next: PackageEditNext) {
   closeEditor();
-  if (!editingPackage.value) {
+  if (next === 'courses') {
     // 新增后清除筛选并回到第一页，让新建的草稿立即可见。
     Object.assign(filters, { keyword: '', status: null });
     Object.assign(queryFilters, { keyword: '', status: null });
     pagination.page = 1;
   }
   await loadPackages();
+  if (!isCreator.value) return;
+  if (next === 'courses') await openPackage(id, 'edit');
+  if (next === 'publish') await openPackage(id, 'publish');
 }
 
 function confirmAction(packageData: CoursePackage, mode: 'status' | 'delete') {
@@ -316,8 +324,12 @@ function closeAction() {
   actionTarget.value = null;
 }
 
-async function handleActionFinished() {
+async function handleActionFinished(success: boolean) {
+  const target = actionTarget.value;
   closeAction();
+  if (success && isCreator.value && target?.action === 'publish') {
+    sharingPackage.value = target.packageData;
+  }
   // 沿用已查询的筛选条件；删空末页时由列表加载逻辑回到有效页码。
   await loadPackages();
 }

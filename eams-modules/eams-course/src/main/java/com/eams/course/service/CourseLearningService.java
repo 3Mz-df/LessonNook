@@ -9,11 +9,9 @@ import com.eams.common.enums.ResultCode;
 import com.eams.common.exception.BizException;
 import com.eams.course.dto.LessonProgressDTO;
 import com.eams.course.entity.EduCourse;
-import com.eams.course.entity.EduCourseLesson;
 import com.eams.course.enums.CourseStatus;
 import com.eams.course.enums.PackageStatus;
 import com.eams.course.mapper.CourseLearningMapper;
-import com.eams.course.mapper.EduCourseLessonMapper;
 import com.eams.course.mapper.EduCourseMapper;
 import com.eams.course.vo.LearningCourseDetailVO;
 import com.eams.course.vo.LearningCourseVO;
@@ -30,15 +28,13 @@ public class CourseLearningService {
 
     private final CourseLearningMapper learningMapper;
     private final EduCourseMapper courseMapper;
-    private final EduCourseLessonMapper lessonMapper;
-    private final CourseVideoStorage videoStorage;
+    private final CourseLessonService lessonService;
 
     public CourseLearningService(CourseLearningMapper learningMapper, EduCourseMapper courseMapper,
-                                 EduCourseLessonMapper lessonMapper, CourseVideoStorage videoStorage) {
+                                 CourseLessonService lessonService) {
         this.learningMapper = learningMapper;
         this.courseMapper = courseMapper;
-        this.lessonMapper = lessonMapper;
-        this.videoStorage = videoStorage;
+        this.lessonService = lessonService;
     }
 
     @Transactional
@@ -52,12 +48,17 @@ public class CourseLearningService {
         learningMapper.enroll(userId, courseId);
     }
 
+    public boolean hasEnrollment(Long courseId) {
+        return learningMapper.findEnrollment(requireLearner(), courseId) != null;
+    }
+
     public List<Long> listEnrolledCourseIds(Long packageId) {
         return learningMapper.listEnrolledCourseIds(requireLearner(), packageId);
     }
 
     public PageResult<LearningCourseVO> listCourses(int pageNum) {
         Page<LearningCourseVO> page = new Page<>(pageNum, PAGE_SIZE);
+        page.setCountId("countLearningCourses");
         List<LearningCourseVO> courses = learningMapper.listCourses(page, requireLearner(), CourseStatus.PUBLISHED.getCode());
         return PageResult.of(page.getCurrent(), page.getSize(), page.getTotal(), courses);
     }
@@ -74,12 +75,7 @@ public class CourseLearningService {
     public Resource getVideo(Long courseId, Long lessonId) {
         requireEnrollment(courseId);
         requirePublishedCourse(courseId);
-        EduCourseLesson lesson = lessonMapper.selectOne(new LambdaQueryWrapper<EduCourseLesson>()
-                .select(EduCourseLesson::getVideoKey)
-                .eq(EduCourseLesson::getCourseId, courseId)
-                .eq(EduCourseLesson::getId, lessonId));
-        String key = lesson == null ? null : lesson.getVideoKey();
-        return videoStorage.find(key).orElseThrow(() -> new BizException(ResultCode.NOT_FOUND, "课节视频不可用"));
+        return lessonService.requireVideo(courseId, lessonId);
     }
 
     @Transactional
@@ -110,7 +106,8 @@ public class CourseLearningService {
 
     private EduCourse requirePublishedCourse(Long courseId) {
         EduCourse course = courseMapper.selectById(courseId);
-        if (course == null || !Objects.equals(course.getStatus(), CourseStatus.PUBLISHED.getCode())) {
+        if (course == null || course.getModerationReason() != null
+                || !Objects.equals(course.getStatus(), CourseStatus.PUBLISHED.getCode())) {
             throw new BizException(ResultCode.NOT_FOUND, "课程不存在或已下架");
         }
         return course;

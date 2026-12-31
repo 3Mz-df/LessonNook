@@ -5,11 +5,9 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.eams.common.enums.ResultCode;
 import com.eams.common.exception.BizException;
 import com.eams.course.dto.CourseLessonSaveDTO;
-import com.eams.course.entity.EduCourse;
 import com.eams.course.entity.EduCourseLesson;
-import com.eams.course.enums.CourseStatus;
+import com.eams.course.mapper.CatalogCourseMapper;
 import com.eams.course.mapper.EduCourseLessonMapper;
-import com.eams.course.mapper.EduCourseMapper;
 import com.eams.course.security.CourseContentAccess;
 import com.eams.course.vo.CatalogLessonVO;
 import org.springframework.core.io.Resource;
@@ -25,14 +23,14 @@ import java.util.Optional;
 @Service
 public class CourseLessonService {
     private final EduCourseLessonMapper lessonMapper;
-    private final EduCourseMapper courseMapper;
+    private final CatalogCourseMapper catalog;
     private final CourseContentAccess contentAccess;
     private final CourseVideoStorage videoStorage;
 
-    public CourseLessonService(EduCourseLessonMapper lessonMapper, EduCourseMapper courseMapper,
+    public CourseLessonService(EduCourseLessonMapper lessonMapper, CatalogCourseMapper catalog,
                                CourseContentAccess contentAccess, CourseVideoStorage videoStorage) {
         this.lessonMapper = lessonMapper;
-        this.courseMapper = courseMapper;
+        this.catalog = catalog;
         this.contentAccess = contentAccess;
         this.videoStorage = videoStorage;
     }
@@ -99,9 +97,14 @@ public class CourseLessonService {
 
     @Transactional(readOnly = true)
     public List<CatalogLessonVO> listCatalogLessons(Long courseId) {
-        if (!isPublishedCourse(courseId)) {
-            throw new BizException(ResultCode.NOT_FOUND, "课程不存在或未上架");
+        if (!catalog.isPublic(courseId)) {
+            throw new BizException(ResultCode.NOT_FOUND, "课程未公开或已下架");
         }
+        return catalogOutline(courseId);
+    }
+
+    // 详页已在同一事务中校验公开状态，可直接读取目录。
+    List<CatalogLessonVO> catalogOutline(Long courseId) {
         return lessonMapper.selectList(new LambdaQueryWrapper<EduCourseLesson>()
                         .select(EduCourseLesson::getId, EduCourseLesson::getTitle, EduCourseLesson::getSortOrder,
                                 EduCourseLesson::getPreviewEnabled, EduCourseLesson::getVideoKey)
@@ -115,19 +118,26 @@ public class CourseLessonService {
 
     @Transactional(readOnly = true)
     public Optional<Resource> findPreviewVideo(Long courseId, Long lessonId) {
-        if (!isPublishedCourse(courseId)) {
-            return Optional.empty();
-        }
-        EduCourseLesson lesson = lessonMapper.selectOne(lessonInCourse(courseId, lessonId)
-                .select(EduCourseLesson::getVideoKey)
-                .eq(EduCourseLesson::getPreviewEnabled, true));
-        return lesson == null ? Optional.empty() : videoStorage.find(lesson.getVideoKey());
+        return catalog.isPublic(courseId) ? findLessonVideo(courseId, lessonId, true) : Optional.empty();
     }
 
-    private boolean isPublishedCourse(Long courseId) {
-        return courseMapper.exists(new LambdaQueryWrapper<EduCourse>()
-                .eq(EduCourse::getId, courseId)
-                .eq(EduCourse::getStatus, CourseStatus.PUBLISHED.getCode()));
+    @Transactional(readOnly = true)
+    public Resource ownerPreview(Long courseId, Long lessonId) {
+        contentAccess.requireOwnedCourse(courseId);
+        return requireVideo(courseId, lessonId);
+    }
+
+    // 供已完成权限校验的学员播放与作者预览共用。
+    Resource requireVideo(Long courseId, Long lessonId) {
+        return findLessonVideo(courseId, lessonId, false)
+                .orElseThrow(() -> new BizException(ResultCode.NOT_FOUND, "课节视频不可用"));
+    }
+
+    private Optional<Resource> findLessonVideo(Long courseId, Long lessonId, boolean previewOnly) {
+        EduCourseLesson lesson = lessonMapper.selectOne(lessonInCourse(courseId, lessonId)
+                .select(EduCourseLesson::getVideoKey)
+                .eq(previewOnly, EduCourseLesson::getPreviewEnabled, true));
+        return lesson == null ? Optional.empty() : videoStorage.find(lesson.getVideoKey());
     }
 
     // 更换视频和删除课节使用同一把锁，防止同时操作时误删仍在使用的视频。

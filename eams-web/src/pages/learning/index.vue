@@ -1,78 +1,44 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, useTemplateRef, watch } from 'vue';
+import { computed, ref, useTemplateRef, watch } from 'vue';
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router';
 import { formatPlaybackTime } from '@/utils/eams';
 import { fetchLearningCourse, fetchLearningCourses } from '@/service/api/learning';
 import type { LearningCourse, LearningCourseDetail, LessonProgress } from '@/service/api/learning';
 import type { PageResult } from '@/service/api/types';
+import type { RequestResult } from '@/service/request/eams';
+import { useRequestResource } from '@/hooks/common/use-request-resource';
+import { isCatalogId, parseCatalogPage } from '../catalog/shared';
 import CatalogShell from '../catalog/catalog-shell.vue';
 import LearningPlayer from './learning-player.vue';
 
 defineOptions({ name: 'LearningPage' });
 
+type LearningLocation = { id: string; page: number };
 const route = useRoute();
 const router = useRouter();
 const courseId = computed(() => (typeof route.params.courseId === 'string' ? route.params.courseId : ''));
-const pageNum = computed(() => {
-  const value = typeof route.query.page === 'string' ? Number(route.query.page) : 1;
-  return Number.isSafeInteger(value) && value > 0 ? value : 1;
-});
+const location = computed<LearningLocation>(() => ({ id: courseId.value, page: parseCatalogPage(route.query.page) }));
+const { data, loading, loadError, reload } = useRequestResource(location, load);
+const detail = computed(() => (data.value && 'lessons' in data.value ? data.value : null));
+const courses = computed(() => (data.value && 'list' in data.value ? data.value : null));
 const player = useTemplateRef<InstanceType<typeof LearningPlayer>>('player');
-const detail = shallowRef<LearningCourseDetail | null>(null);
-const courses = shallowRef<PageResult<LearningCourse> | null>(null);
 const selectedId = ref<number | null>(null);
 const selectedLesson = computed(() => detail.value?.lessons.find(lesson => lesson.id === selectedId.value) ?? null);
-const loading = ref(true);
-const loadError = ref('');
-const reloadCount = ref(0);
+const playableLessons = computed(() => detail.value?.lessons.filter(lesson => lesson.videoAvailable) ?? []);
+const completedCount = computed(() => playableLessons.value.filter(lesson => lesson.completed).length);
 const switching = ref(false);
 
 function changePage(page: number) {
   void router.push({ path: '/learning', query: page > 1 ? { page } : undefined });
 }
 
-async function loadCourse(id: string, signal: AbortSignal) {
-  if (!/^[1-9][0-9]*$/.test(id)) {
-    loadError.value = '课程编号无效';
-    return;
-  }
-  const result = await fetchLearningCourse(id, signal);
-  if (signal.aborted) return;
-  if (result.error !== null) {
-    loadError.value = result.error;
-    return;
-  }
-  const data = result.data;
-  const playable = data.lessons.filter(lesson => lesson.videoAvailable);
-  detail.value = data;
-  selectedId.value = (playable.find(lesson => lesson.id === data.lastLessonId) ?? playable[0])?.id ?? null;
+function load(
+  { id, page }: LearningLocation,
+  signal: AbortSignal
+): Promise<RequestResult<PageResult<LearningCourse> | LearningCourseDetail>> {
+  if (!id) return fetchLearningCourses(page, signal);
+  return isCatalogId(id) ? fetchLearningCourse(id, signal) : Promise.resolve({ data: null, error: '课程编号无效' });
 }
-
-async function loadCourses(page: number, signal: AbortSignal) {
-  const result = await fetchLearningCourses(page, signal);
-  if (signal.aborted) return;
-  courses.value = result.data;
-  loadError.value = result.error ?? '';
-}
-
-watch(
-  [courseId, pageNum, reloadCount],
-  async ([id, page], _previous, onCleanup) => {
-    const request = new AbortController();
-    onCleanup(() => request.abort());
-    loading.value = true;
-    loadError.value = '';
-    detail.value = null;
-    courses.value = null;
-    selectedId.value = null;
-
-    if (id) await loadCourse(id, request.signal);
-    else await loadCourses(page, request.signal);
-
-    if (!request.signal.aborted) loading.value = false;
-  },
-  { immediate: true }
-);
 
 async function selectLesson(lessonId: number) {
   if (switching.value || selectedId.value === lessonId) return;
@@ -87,12 +53,22 @@ async function selectLesson(lessonId: number) {
 
 function updateProgress(lessonId: number, progress: LessonProgress) {
   if (!detail.value) return;
-  detail.value = {
+  data.value = {
     ...detail.value,
     lastLessonId: lessonId,
     lessons: detail.value.lessons.map(lesson => (lesson.id === lessonId ? { ...lesson, ...progress } : lesson))
   };
 }
+
+watch(detail, (current, previous) => {
+  if (!current) {
+    selectedId.value = null;
+    return;
+  }
+  if (current.id === previous?.id) return;
+  const playable = playableLessons.value;
+  selectedId.value = (playable.find(lesson => lesson.id === current.lastLessonId) ?? playable[0])?.id ?? null;
+});
 
 onBeforeRouteLeave(async () => {
   await player.value?.pauseAndSave();
@@ -111,7 +87,7 @@ onBeforeRouteUpdate(async (to, from) => {
     <div v-if="loading" class="learning-empty" role="status">加载中…</div>
     <div v-else-if="loadError" class="learning-empty" role="alert">
       <p>{{ loadError }}</p>
-      <NButton size="small" @click="reloadCount += 1">重试</NButton>
+      <NButton size="small" @click="reload">重试</NButton>
     </div>
 
     <article v-else-if="detail">
@@ -132,7 +108,8 @@ onBeforeRouteUpdate(async (to, from) => {
         <section class="lesson-list" aria-labelledby="lesson-list-title">
           <div class="lesson-list-header">
             <h2 id="lesson-list-title">课节目录</h2>
-            <span>共 {{ detail.lessons.length }} 节</span>
+            <span v-if="playableLessons.length">已完成 {{ completedCount }} / {{ playableLessons.length }} 节</span>
+            <span v-else>共 {{ detail.lessons.length }} 节</span>
           </div>
           <ol v-if="detail.lessons.length" class="lesson-items">
             <li v-for="(lesson, index) in detail.lessons" :key="lesson.id">
@@ -171,6 +148,10 @@ onBeforeRouteUpdate(async (to, from) => {
             <NTag v-if="!course.available" size="small" :bordered="false">已下架</NTag>
           </div>
           <p v-if="course.description" class="learning-description">{{ course.description }}</p>
+          <div v-if="course.lessonCount > 0" class="learning-completion">
+            <p class="learning-progress">已完成 {{ course.completedLessons }} / {{ course.lessonCount }} 节视频</p>
+            <progress :value="course.completedLessons" :max="course.lessonCount" aria-label="课程完成进度"></progress>
+          </div>
           <p v-if="course.lastLessonTitle" class="learning-progress">
             上次学习：{{ course.lastLessonTitle }} · {{ formatPlaybackTime(course.positionSeconds) }}
           </p>
@@ -183,8 +164,8 @@ onBeforeRouteUpdate(async (to, from) => {
       </ul>
       <div v-else class="learning-empty">
         <p>{{ courses.total ? '当前页没有课程' : '还没有领取课程' }}</p>
-        <RouterLink class="learning-action" :to="courses.total ? '/learning' : '/shop'">
-          {{ courses.total ? '返回第一页' : '浏览课程套餐' }}
+        <RouterLink class="learning-action" :to="courses.total ? '/learning' : '/courses'">
+          {{ courses.total ? '返回第一页' : '浏览公开课程' }}
         </RouterLink>
       </div>
       <NPagination
@@ -293,6 +274,17 @@ onBeforeRouteUpdate(async (to, from) => {
 
 .learning-progress {
   font-size: 13px;
+}
+
+.learning-completion {
+  display: grid;
+  gap: 4px;
+}
+
+.learning-completion progress {
+  width: 100%;
+  height: 7px;
+  accent-color: var(--catalog-accent);
 }
 
 .learning-card > .learning-action {

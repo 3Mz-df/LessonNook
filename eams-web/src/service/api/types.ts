@@ -50,6 +50,8 @@ export interface Course {
   id: number;
   courseName: string;
   description: string | null;
+  audience?: string | null;
+  learningObjectives?: string | null;
   status: number;
   moderationReason: string | null;
   createTime: string | null;
@@ -66,12 +68,12 @@ export interface CourseQuery {
 export interface CourseAddDTO {
   courseName: string;
   description: string;
+  audience?: string;
+  learningObjectives?: string;
 }
 
-export interface CourseUpdateDTO {
+export interface CourseUpdateDTO extends CourseAddDTO {
   id: number;
-  courseName: string;
-  description: string;
 }
 
 export interface PackageAddDTO {
@@ -99,4 +101,5 @@ export interface PackageQuery {
 
 export interface PackageUpdateDTO extends PackageAddDTO {
   id: number;
+  courseIds?: number[];
 }

@@ -3,11 +3,11 @@ package com.eams.course.controller;
 import com.eams.common.api.PageResult;
 import com.eams.common.api.Result;
 import com.eams.common.enums.ResultCode;
-import com.eams.common.exception.BizException;
 import com.eams.common.security.JwtTokenService;
 import com.eams.course.dto.LessonProgressDTO;
 import com.eams.course.security.CourseJwtFilter;
 import com.eams.course.service.CourseLearningService;
+import com.eams.course.service.CourseLessonService;
 import com.eams.course.vo.LearningCourseDetailVO;
 import com.eams.course.vo.LearningCourseVO;
 import io.swagger.v3.oas.annotations.Operation;
@@ -18,8 +18,6 @@ import jakarta.validation.constraints.Positive;
 import org.springframework.core.io.Resource;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -46,10 +44,13 @@ import java.util.List;
 @RequestMapping("/learning")
 public class CourseLearningController {
     private final CourseLearningService learningService;
+    private final CourseLessonService lessonService;
     private final JwtTokenService jwtTokenService;
 
-    public CourseLearningController(CourseLearningService learningService, JwtTokenService jwtTokenService) {
+    public CourseLearningController(CourseLearningService learningService, CourseLessonService lessonService,
+                                    JwtTokenService jwtTokenService) {
         this.learningService = learningService;
+        this.lessonService = lessonService;
         this.jwtTokenService = jwtTokenService;
     }
 
@@ -65,6 +66,11 @@ public class CourseLearningController {
                                @PathVariable("courseId") @Positive Long courseId) {
         learningService.enroll(packageId, courseId);
         return Result.success();
+    }
+
+    @GetMapping("/courses/{courseId}/enrollment")
+    public Result<Boolean> enrollment(@PathVariable("courseId") @Positive Long courseId) {
+        return Result.success(learningService.hasEnrollment(courseId));
     }
 
     @Operation(summary = "分页查看我的课程")
@@ -98,18 +104,14 @@ public class CourseLearningController {
     @GetMapping("/courses/{courseId}/lessons/{lessonId}/video")
     public ResponseEntity<Resource> video(@PathVariable("courseId") @Positive Long courseId,
                                           @PathVariable("lessonId") @Positive Long lessonId) {
-        try {
-            Resource resource = learningService.getVideo(courseId, lessonId);
-            // 返回文件资源，由 Spring 处理 Range 请求，视频可直接拖动定位。
-            return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                    .header("X-Content-Type-Options", "nosniff")
-                    .header("Cross-Origin-Resource-Policy", "same-origin")
-                    .contentType(MediaType.valueOf("video/mp4")).body(resource);
-        } catch (BizException exception) {
-            HttpStatus status = exception.getCode() == ResultCode.FORBIDDEN.getCode()
-                    ? HttpStatus.FORBIDDEN : HttpStatus.NOT_FOUND;
-            return ResponseEntity.status(status).cacheControl(CacheControl.noStore()).build();
-        }
+        return CourseVideoResponse.protectedVideo(() -> learningService.getVideo(courseId, lessonId));
+    }
+
+    @Operation(summary = "创作者私下预览自己的课节，支持草稿，不记录学习进度")
+    @GetMapping("/preview/courses/{courseId}/lessons/{lessonId}/video")
+    public ResponseEntity<Resource> ownerPreview(@PathVariable("courseId") @Positive Long courseId,
+                                                 @PathVariable("lessonId") @Positive Long lessonId) {
+        return CourseVideoResponse.protectedVideo(() -> lessonService.ownerPreview(courseId, lessonId));
     }
 
     @Operation(summary = "保存个人课节的播放位置")

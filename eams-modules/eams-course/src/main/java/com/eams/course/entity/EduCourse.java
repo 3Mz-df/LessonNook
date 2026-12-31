@@ -11,7 +11,6 @@ import java.time.LocalDateTime;
  * 课程实体
  */
 @Data
-// 生成 set get 方法
 @TableName("edu_course")
 public class EduCourse {
 
@@ -22,22 +21,18 @@ public class EduCourse {
     // 归属的用户 ID，空值表示由平台管理员管理的存量内容。
     private Long ownerUserId;
 
-    //课程名称
-    private String courseName; //course.getCourseName();
+    private String courseName;
+    private String description;
+    private String audience;
+    private String learningObjectives;
 
-    //课程简介
-    private String description; //course.getDescription();
-
-    //课程状态 0草稿 1上架 2下架
-    private Integer status; //course.getStatus();
+    // 0 草稿，1 上架，2 下架。
+    private Integer status;
 
     // 非空表示平台限制发布，只有管理员可以解除。
     private String moderationReason;
 
-    //创建时间
-    private LocalDateTime createTime; //course.getCreateTime();
-
-    //更新时间
-    private LocalDateTime updateTime; //course.getUpdateTime();
+    private LocalDateTime createTime;
+    private LocalDateTime updateTime;
 
 }

@@ -1,6 +1,7 @@
 package com.eams.course.mapper;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.eams.course.vo.CreatorCourseInsightsVO;
 import com.eams.course.vo.LearningCourseDetailVO.Lesson;
 import com.eams.course.vo.LearningCourseVO;
 import org.apache.ibatis.annotations.Insert;
@@ -10,6 +11,17 @@ import org.apache.ibatis.annotations.Select;
 import java.util.List;
 
 public interface CourseLearningMapper {
+    // 学员进度与创作者数据共用同一口径：只统计目前有视频的课节。
+    String PLAYABLE_LESSONS = """
+            SELECT COUNT(*) FROM edu_course_lesson video
+            WHERE video.course_id = #{courseId} AND video.video_key IS NOT NULL
+            """;
+    String COMPLETED_LESSONS = """
+            (SELECT COUNT(*) FROM edu_lesson_progress finished
+             JOIN edu_course_lesson video ON video.id = finished.lesson_id AND video.course_id = e.course_id
+             WHERE finished.enrollment_id = e.id AND finished.completed = 1 AND video.video_key IS NOT NULL)
+            """;
+
     // 领取事务内锁定套餐、关联和课程，避免校验后才收到改价或下架。
     @Select("""
             SELECT c.id
@@ -18,7 +30,7 @@ public interface CourseLearningMapper {
             JOIN edu_course c ON c.id = pc.course_id
             WHERE p.id = #{packageId} AND c.id = #{courseId}
               AND p.price = 0 AND p.status = #{packageStatus} AND c.status = #{courseStatus}
-              AND p.owner_user_id <=> c.owner_user_id
+              AND c.moderation_reason IS NULL AND p.owner_user_id <=> c.owner_user_id
             FOR SHARE
             """)
     Long lockEligibleCourse(@Param("packageId") Long packageId, @Param("courseId") Long courseId,
@@ -41,9 +53,17 @@ public interface CourseLearningMapper {
             """)
     List<Long> listEnrolledCourseIds(@Param("userId") Long userId, @Param("packageId") Long packageId);
 
+    @Select("SELECT COUNT(*) FROM edu_course_enrollment WHERE user_id = #{userId}")
+    long countLearningCourses(@Param("userId") Long userId);
+
     @Select("""
-            SELECT c.id, c.course_name AS courseName, c.description, c.status = #{publishedStatus} AS available,
-                   l.title AS lastLessonTitle, COALESCE(p.position_seconds, 0) AS positionSeconds
+            SELECT c.id, c.course_name AS courseName, c.description,
+                   (c.status = #{publishedStatus} AND c.moderation_reason IS NULL) AS available,
+                   l.title AS lastLessonTitle, COALESCE(p.position_seconds, 0) AS positionSeconds,
+                   (SELECT COUNT(*) FROM edu_course_lesson video
+                    WHERE video.course_id = c.id AND video.video_key IS NOT NULL) AS lessonCount,
+            """ + COMPLETED_LESSONS + """
+                   AS completedLessons
             FROM edu_course_enrollment e
             JOIN edu_course c ON c.id = e.course_id
             LEFT JOIN edu_lesson_progress p ON p.enrollment_id = e.id AND p.lesson_id = (
@@ -57,6 +77,18 @@ public interface CourseLearningMapper {
             """)
     List<LearningCourseVO> listCourses(Page<LearningCourseVO> page, @Param("userId") Long userId,
                                        @Param("publishedStatus") int publishedStatus);
+
+    @Select(PLAYABLE_LESSONS)
+    int countPlayableLessons(@Param("courseId") Long courseId);
+
+    @Select("""
+            SELECT COUNT(*) AS enrolledLearners,
+                   COUNT(CASE WHEN #{lessonCount} > 0 AND #{lessonCount} =
+            """ + COMPLETED_LESSONS + """
+                   THEN 1 END) AS completedLearners, #{lessonCount} AS lessonCount
+            FROM edu_course_enrollment e WHERE e.course_id = #{courseId}
+            """)
+    CreatorCourseInsightsVO courseInsights(@Param("courseId") Long courseId, @Param("lessonCount") int lessonCount);
 
     @Select("""
             SELECT l.id, l.title, l.sort_order AS sortOrder, l.video_key IS NOT NULL AS videoAvailable,
@@ -78,7 +110,7 @@ public interface CourseLearningMapper {
     @Select("""
             SELECT l.id FROM edu_course_lesson l
             JOIN edu_course c ON c.id = l.course_id
-            WHERE c.id = #{courseId} AND c.status = #{publishedStatus}
+            WHERE c.id = #{courseId} AND c.status = #{publishedStatus} AND c.moderation_reason IS NULL
               AND l.id = #{lessonId} AND l.video_key IS NOT NULL
             FOR SHARE
             """)

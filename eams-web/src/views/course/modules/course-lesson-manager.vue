@@ -9,19 +9,24 @@ import {
 } from '@/service/api/lesson';
 import type { CourseLesson } from '@/service/api/lesson';
 import type { Course } from '@/service/api/types';
+import CourseInsights from './course-insights.vue';
+import CourseOwnerPreview from './course-owner-preview.vue';
+import CourseRelease from './course-release.vue';
 
 defineOptions({ name: 'CourseLessonManager' });
 
 const props = defineProps<{ course: Course }>();
-const emit = defineEmits<{ close: [] }>();
+const emit = defineEmits<{ close: []; published: [] }>();
 
 type LessonAction = { kind: 'edit'; lesson?: CourseLesson } | { kind: 'upload' | 'delete'; lesson: CourseLesson };
+type WorkspacePanel = { kind: 'release' | 'insights' } | { kind: 'preview'; lesson: CourseLesson };
 
 const maxVideoSize = 200 * 1024 * 1024;
 const maxOrder = 2_147_483_647;
 const lifecycle = new AbortController();
 const lessons = shallowRef<CourseLesson[]>([]);
 const action = shallowRef<LessonAction | null>(null);
+const panel = shallowRef<WorkspacePanel | null>(null);
 const video = shallowRef<File | null>(null);
 const form = reactive({ title: '', sortOrder: 1 as number | null, previewEnabled: false });
 const listError = ref('');
@@ -32,6 +37,7 @@ const uploadProgress = ref(0);
 let uploadRequest: AbortController | null = null;
 
 const uploadedCount = computed(() => lessons.value.filter(lesson => lesson.videoUploaded).length);
+const canCloseDrawer = computed(() => !action.value && !panel.value && !working.value);
 const dialogTitle = computed(() => {
   switch (action.value?.kind) {
     case 'edit':
@@ -60,7 +66,23 @@ async function loadLessons() {
 }
 
 function closeDrawer(show: boolean) {
-  if (!show && !action.value && !working.value) emit('close');
+  if (!show && canCloseDrawer.value) emit('close');
+}
+
+function openPanel(kind: 'release' | 'insights') {
+  if (canCloseDrawer.value) panel.value = { kind };
+}
+
+function openPrivatePreview(lesson: CourseLesson) {
+  if (canCloseDrawer.value && lesson.videoUploaded) panel.value = { kind: 'preview', lesson };
+}
+
+function closePanel() {
+  panel.value = null;
+}
+
+function notifyPublished() {
+  emit('published');
 }
 
 function openEditor(lesson?: CourseLesson) {
@@ -187,17 +209,30 @@ onBeforeUnmount(() => {
   <NDrawer
     :show="true"
     width="min(680px, 100vw)"
-    :mask-closable="!action && !working"
-    :close-on-esc="!action && !working"
+    :mask-closable="canCloseDrawer"
+    :close-on-esc="canCloseDrawer"
     @update:show="closeDrawer"
   >
-    <NDrawerContent title="课节管理" :closable="!action && !working">
+    <NDrawerContent title="课程工作区" :closable="canCloseDrawer">
       <div class="lesson-heading">
         <div>
           <h2>{{ course.courseName }}</h2>
           <p v-if="!loading && !listError">共 {{ lessons.length }} 节 · {{ uploadedCount }} 个视频</p>
         </div>
         <NButton type="primary" :disabled="loading || working || !!listError" @click="openEditor()">新增课节</NButton>
+      </div>
+
+      <div class="course-workspace-actions">
+        <NButton
+          size="small"
+          secondary
+          type="primary"
+          :disabled="loading || Boolean(listError)"
+          @click="openPanel('release')"
+        >
+          发布与分享
+        </NButton>
+        <NButton size="small" @click="openPanel('insights')">查看课程数据</NButton>
       </div>
 
       <NSpin :show="loading" :aria-busy="loading">
@@ -231,6 +266,14 @@ onBeforeUnmount(() => {
                 >
                   {{ lesson.videoUploaded ? '更换视频' : '上传视频' }}
                 </NButton>
+                <NButton
+                  v-if="lesson.videoUploaded"
+                  size="small"
+                  :disabled="loading"
+                  @click="openPrivatePreview(lesson)"
+                >
+                  私下预览
+                </NButton>
                 <NButton size="small" :disabled="loading" @click="openEditor(lesson)">编辑</NButton>
                 <NButton size="small" quaternary type="error" :disabled="loading" @click="openAction('delete', lesson)">
                   删除
@@ -242,6 +285,27 @@ onBeforeUnmount(() => {
       </NSpin>
     </NDrawerContent>
   </NDrawer>
+
+  <CourseRelease
+    v-if="panel?.kind === 'release'"
+    :course="course"
+    :has-video="uploadedCount > 0"
+    @close="closePanel"
+    @published="notifyPublished"
+  />
+  <CourseInsights
+    v-else-if="panel?.kind === 'insights'"
+    :course-id="course.id"
+    :course-name="course.courseName"
+    @close="closePanel"
+  />
+  <CourseOwnerPreview
+    v-else-if="panel?.kind === 'preview'"
+    :course-id="course.id"
+    :lesson-id="panel.lesson.id"
+    :title="panel.lesson.title"
+    @close="closePanel"
+  />
 
   <NModal
     v-if="action"
@@ -315,7 +379,8 @@ onBeforeUnmount(() => {
 <style scoped>
 .lesson-heading,
 .lesson-row-actions,
-.lesson-row-heading {
+.lesson-row-heading,
+.course-workspace-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -328,7 +393,13 @@ onBeforeUnmount(() => {
 }
 
 .lesson-heading {
+  margin-bottom: 14px;
+}
+
+.course-workspace-actions {
   margin-bottom: 18px;
+  padding-block: 12px;
+  border-block: 1px solid var(--eams-border);
 }
 
 .lesson-heading h2 {

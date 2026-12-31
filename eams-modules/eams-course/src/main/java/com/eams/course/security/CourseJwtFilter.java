@@ -27,9 +27,9 @@ import java.util.regex.Pattern;
 @Component
 public class CourseJwtFilter extends OncePerRequestFilter {
     public static final String PLAYBACK_COOKIE = "eams_learning";
-    private static final Pattern LEARNING_VIDEO_PATH = Pattern.compile("/learning/courses/[0-9]+/lessons/[0-9]+/video");
-    private static final Pattern CATALOG_PATH = Pattern.compile("/catalog/packages(?:/[0-9]+)?");
-    private static final Pattern CATALOG_LESSON_PATH = Pattern.compile("/catalog/courses/[0-9]+/lessons(?:/[0-9]+/preview)?");
+    private static final Pattern PLAYBACK_PATH = Pattern.compile("/learning/(?:preview/)?courses/[0-9]+/lessons/[0-9]+/video");
+    private static final Pattern CATALOG_PATH = Pattern.compile(
+            "/catalog/(?:packages(?:/[0-9]+)?|courses(?:/[0-9]+(?:/lessons(?:/[0-9]+/preview)?)?)?|creators/[0-9]+)");
 
     private final JwtTokenService jwtTokenService;
     private final ObjectMapper objectMapper;
@@ -47,13 +47,11 @@ public class CourseJwtFilter extends OncePerRequestFilter {
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getServletPath();
         String method = request.getMethod();
-        boolean catalogLessonRead = (HttpMethod.GET.matches(method) || HttpMethod.HEAD.matches(method))
-                && CATALOG_LESSON_PATH.matcher(path).matches();
+        boolean catalogRead = isReadMethod(method) && CATALOG_PATH.matcher(path).matches();
         // 文档和静态资源可直接打开，文档发出的业务请求仍会经过过滤器。
         return CorsUtils.isPreFlightRequest(request)
                 || (HttpMethod.DELETE.matches(method) && "/learning/session".equals(path))
-                || (HttpMethod.GET.matches(method) && CATALOG_PATH.matcher(path).matches())
-                || catalogLessonRead
+                || catalogRead
                 || "/doc.html".equals(path)
                 || "/favicon.ico".equals(path)
                 || "/swagger-ui.html".equals(path)
@@ -68,7 +66,7 @@ public class CourseJwtFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
             throws ServletException, IOException {
         String authorization = request.getHeader(HttpHeaders.AUTHORIZATION);
-        UserContext.UserInfo user = authorization == null && isLearningVideoRequest(request)
+        UserContext.UserInfo user = authorization == null && isReadMethod(request.getMethod()) && PLAYBACK_PATH.matcher(request.getServletPath()).matches()
                 ? jwtTokenService.authenticatePlayback(readPlaybackCookie(request))
                 : jwtTokenService.authenticate(authorization);
         PlatformRole role = user == null ? null : platformAccountMapper.findActiveRole(user.getUserId());
@@ -92,10 +90,8 @@ public class CourseJwtFilter extends OncePerRequestFilter {
         }
     }
 
-    private boolean isLearningVideoRequest(HttpServletRequest request) {
-        String method = request.getMethod();
-        return (HttpMethod.GET.matches(method) || HttpMethod.HEAD.matches(method))
-                && LEARNING_VIDEO_PATH.matcher(request.getServletPath()).matches();
+    private boolean isReadMethod(String method) {
+        return HttpMethod.GET.matches(method) || HttpMethod.HEAD.matches(method);
     }
 
     private String readPlaybackCookie(HttpServletRequest request) {

@@ -17,4 +17,10 @@ public class CourseAddDTO {
     //课程简介
     @Size(max = 1000, message = "课程简介不能超过1000个字符")
     private String description;
+
+    @Size(max = 160, message = "适合人群最多 160 字")
+    private String audience;
+
+    @Size(max = 600, message = "学习目标最多 600 字")
+    private String learningObjectives;
 }

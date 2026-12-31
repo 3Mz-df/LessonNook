@@ -17,7 +17,7 @@ const isAdmin = computed(() => authStore.userInfo.roles.includes('ADMIN'));
   <div class="catalog-page">
     <header class="catalog-header">
       <div class="catalog-width catalog-header-inner">
-        <RouterLink to="/shop" class="catalog-brand" :aria-label="$t('system.title')">
+        <RouterLink to="/courses" class="catalog-brand" :aria-label="$t('system.title')">
           <SystemLogo class="size-32px shrink-0" aria-hidden="true" />
           <span class="catalog-brand-text">
             <strong>{{ $t('system.brandName') }}</strong>
@@ -25,6 +25,12 @@ const isAdmin = computed(() => authStore.userInfo.roles.includes('ADMIN'));
           </span>
         </RouterLink>
         <nav class="catalog-nav" aria-label="课程导航">
+          <RouterLink
+            to="/courses"
+            :class="{ 'catalog-nav-active': route.name === 'catalog-course' || route.name === 'catalog-creator' }"
+          >
+            公开课程
+          </RouterLink>
           <RouterLink to="/shop" :class="{ 'catalog-nav-active': route.name === 'shop' }">课程套餐</RouterLink>
           <RouterLink
             v-if="authStore.canLearn"

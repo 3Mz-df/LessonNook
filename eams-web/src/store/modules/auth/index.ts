@@ -114,7 +114,8 @@ export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
         const isClear = checkTabClear();
         const destination = route.query.redirect;
         const isLearningDestination =
-          typeof destination === 'string' && /^\/(?:shop|learning)(?:\/[1-9]\d*)?(?:\?|$)/.test(destination);
+          typeof destination === 'string' &&
+          /^\/(?:shop|learning|courses|creators)(?:\/[1-9]\d*)?(?:\?|$)/.test(destination);
         // 从课程目录登录时回到原套餐，即使这是该账号首次登录。
         await redirectFromLogin(redirect && (!isClear || isLearningDestination));
 

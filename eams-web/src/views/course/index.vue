@@ -16,6 +16,7 @@ import {
 import type { Course } from '@/service/api';
 import { useAuthStore } from '@/store/modules/auth';
 import CourseLessonManager from './modules/course-lesson-manager.vue';
+import CreatorProfileEditor from './modules/creator-profile-editor.vue';
 
 defineOptions({ name: 'Course' });
 
@@ -29,6 +30,7 @@ const filters = reactive({ keyword: '', status: null as number | null });
 const detailCourse = shallowRef<Course | null>(null);
 const detailLoadingId = ref<number | null>(null);
 const showEditor = ref(false);
+const showProfile = ref(false);
 const lessonCourse = shallowRef<Course | null>(null);
 const editingCourse = shallowRef<Course | null>(null);
 const editLoadingId = ref<number | null>(null);
@@ -42,7 +44,7 @@ const statusRequests = {
   release: fetchReleaseCourseModeration
 };
 const statusDescription: Record<CourseStatusAction, string> = {
-  publish: '确认后课程将上架。',
+  publish: '课程上架后，加入已上架套餐才会出现在公开目录。',
   offShelf: '主动下架后，可以自行再次上架。',
   moderate: '创作者可以查看原因并修改课程，解除限制前不能自行上架。',
   release: '课程仍保持下架，创作者可自行确认并重新上架。'
@@ -51,13 +53,15 @@ const deleteTarget = shallowRef<Course | null>(null);
 const deleting = ref(false);
 const saving = ref(false);
 const formRef = ref<FormInst | null>(null);
-const form = reactive({ courseName: '', description: '' });
+const emptyForm = { courseName: '', description: '', audience: '', learningObjectives: '' };
+const form = reactive({ ...emptyForm });
 const actionBlocked = computed(
   () =>
     detailLoadingId.value !== null ||
     editLoadingId.value !== null ||
     detailCourse.value !== null ||
     showEditor.value ||
+    showProfile.value ||
     (isCreator.value && lessonCourse.value !== null) ||
     statusTarget.value !== null ||
     deleteTarget.value !== null ||
@@ -83,7 +87,9 @@ const rules: FormRules = {
     { required: true, whitespace: true, message: '请输入课程名称', trigger: ['input', 'blur'] },
     { max: 100, message: '课程名称不能超过 100 个字符', trigger: 'blur' }
   ],
-  description: { max: 1000, message: '课程简介不能超过 1000 个字符', trigger: 'blur' }
+  description: { max: 1000, message: '课程简介不能超过 1000 个字符', trigger: 'blur' },
+  audience: { max: 160, message: '适合人群不能超过 160 个字符', trigger: 'blur' },
+  learningObjectives: { max: 600, message: '学习目标不能超过 600 个字符', trigger: 'blur' }
 };
 const columns: DataTableColumns<Course> = [
   {
@@ -156,7 +162,7 @@ const columns: DataTableColumns<Course> = [
                       disabled: actionBlocked.value || loading.value,
                       onClick: () => (lessonCourse.value = row)
                     },
-                    { default: () => '课节管理' }
+                    { default: () => '课程工作区' }
                   )
                 ]
               : []),
@@ -277,7 +283,7 @@ async function loadCourses() {
 function openAdd() {
   if (actionBlocked.value) return;
   editingCourse.value = null;
-  Object.assign(form, { courseName: '', description: '' });
+  Object.assign(form, emptyForm);
   formRef.value?.restoreValidation();
   showEditor.value = true;
 }
@@ -298,7 +304,12 @@ async function openEdit(id: number) {
     const result = await fetchCourseDetail(id);
     if (result.error !== null) return;
     editingCourse.value = result.data;
-    Object.assign(form, { courseName: result.data.courseName, description: result.data.description ?? '' });
+    Object.assign(form, {
+      courseName: result.data.courseName,
+      description: result.data.description ?? '',
+      audience: result.data.audience ?? '',
+      learningObjectives: result.data.learningObjectives ?? ''
+    });
     formRef.value?.restoreValidation();
     showEditor.value = true;
   } finally {
@@ -357,12 +368,18 @@ async function saveCourse() {
     } catch {
       return;
     }
-    const data = { courseName: form.courseName, description: form.description.trim() };
+    const data = {
+      courseName: form.courseName,
+      description: form.description.trim(),
+      audience: form.audience.trim(),
+      learningObjectives: form.learningObjectives.trim()
+    };
     const result = editingCourse.value
       ? await fetchUpdateCourse({ ...data, id: editingCourse.value.id })
       : await fetchAddCourse(data);
     if (result.error !== null) return;
-    window.$message?.success(editingCourse.value ? '课程修改成功' : `课程创建成功，ID：${result.data}`);
+    const createdId = typeof result.data === 'number' ? result.data : null;
+    window.$message?.success(createdId ? '课程草稿已保存' : '课程修改成功');
     showEditor.value = false;
     if (!editingCourse.value) {
       // 新课程以草稿保存，清除筛选后回到第一页，便于立即查看。
@@ -370,9 +387,32 @@ async function saveCourse() {
       pagination.page = 1;
     }
     await loadCourses();
+    if (createdId && isCreator.value) {
+      const created = courses.value.find(course => course.id === createdId);
+      if (created) lessonCourse.value = created;
+    }
   } finally {
     saving.value = false;
   }
+}
+
+function openProfile() {
+  if (isCreator.value && !actionBlocked.value) showProfile.value = true;
+}
+
+function closeProfile() {
+  showProfile.value = false;
+}
+
+function closeWorkspace() {
+  lessonCourse.value = null;
+}
+
+async function refreshPublishedCourse() {
+  const id = lessonCourse.value?.id;
+  if (!id) return;
+  const [result] = await Promise.all([fetchCourseDetail(id), loadCourses()]);
+  if (result.error === null && lessonCourse.value?.id === id) lessonCourse.value = result.data;
 }
 
 function confirmStatus(course: Course) {
@@ -454,6 +494,7 @@ onMounted(loadCourses);
       <template #header-extra>
         <NSpace>
           <NButton :loading="loading" @click="loadCourses">刷新</NButton>
+          <NButton v-if="isCreator" :disabled="actionBlocked || loading" @click="openProfile">作者主页</NButton>
           <NButton v-if="isCreator" type="primary" :disabled="actionBlocked || loading" @click="openAdd">
             新增课程
           </NButton>
@@ -500,8 +541,10 @@ onMounted(loadCourses);
       v-if="isCreator && lessonCourse"
       :key="lessonCourse.id"
       :course="lessonCourse"
-      @close="lessonCourse = null"
+      @close="closeWorkspace"
+      @published="refreshPublishedCourse"
     />
+    <CreatorProfileEditor v-if="isCreator && showProfile" @close="closeProfile" />
     <NModal
       v-if="detailCourse"
       :show="true"
@@ -526,6 +569,12 @@ onMounted(loadCourses);
         </NDescriptionsItem>
         <NDescriptionsItem label="课程简介">
           <span class="whitespace-pre-wrap break-all">{{ displayText(detailCourse.description) }}</span>
+        </NDescriptionsItem>
+        <NDescriptionsItem v-if="detailCourse.audience" label="适合人群">
+          <span class="whitespace-pre-wrap break-words">{{ detailCourse.audience }}</span>
+        </NDescriptionsItem>
+        <NDescriptionsItem v-if="detailCourse.learningObjectives" label="学习目标">
+          <span class="whitespace-pre-wrap break-words">{{ detailCourse.learningObjectives }}</span>
         </NDescriptionsItem>
         <NDescriptionsItem label="创建时间">{{ formatDateTime(detailCourse.createTime) }}</NDescriptionsItem>
         <NDescriptionsItem label="更新时间">{{ formatDateTime(detailCourse.updateTime) }}</NDescriptionsItem>
@@ -561,7 +610,19 @@ onMounted(loadCourses);
             :placeholder="editingCourse ? '选填，留空将清空原有简介' : '请输入课程简介（选填）'"
             :maxlength="1000"
             show-count
-            :autosize="{ minRows: 4, maxRows: 8 }"
+            :autosize="{ minRows: 3, maxRows: 6 }"
+          />
+        </NFormItem>
+        <NFormItem label="适合人群" path="audience">
+          <NInput v-model:value="form.audience" placeholder="例如：第一次学习手机摄影的人（选填）" :maxlength="160" />
+        </NFormItem>
+        <NFormItem label="学习目标" path="learningObjectives">
+          <NInput
+            v-model:value="form.learningObjectives"
+            type="textarea"
+            placeholder="学员学完后能做到什么（选填）"
+            :maxlength="600"
+            :autosize="{ minRows: 2, maxRows: 5 }"
           />
         </NFormItem>
       </NForm>

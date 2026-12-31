@@ -10,6 +10,8 @@ export interface LearningCourse {
   available: boolean;
   lastLessonTitle: string | null;
   positionSeconds: number;
+  lessonCount: number;
+  completedLessons: number;
 }
 
 export interface LessonProgress {
@@ -39,6 +41,10 @@ export function fetchEnrolledCourseIds(packageId: string, signal: AbortSignal) {
   return courseRequest<number[]>({ url: `${learningURL}/packages/${packageId}/enrollments`, signal });
 }
 
+export function fetchCourseEnrollment(courseId: number, signal: AbortSignal) {
+  return courseRequest<boolean>({ url: `${learningURL}/courses/${courseId}/enrollment`, signal });
+}
+
 export function enrollCourse(packageId: string, courseId: number) {
   return courseRequest<void>({
     url: `${learningURL}/packages/${packageId}/courses/${courseId}/enrollment`,
@@ -60,6 +66,10 @@ function lessonURL(courseId: number, lessonId: number) {
 
 export function learningVideoURL(courseId: number, lessonId: number) {
   return `${courseServiceBaseURL.replace(/\/$/, '')}${lessonURL(courseId, lessonId)}/video`;
+}
+
+export function creatorPreviewVideoURL(courseId: number, lessonId: number) {
+  return `${courseServiceBaseURL.replace(/\/$/, '')}${learningURL}/preview/courses/${courseId}/lessons/${lessonId}/video`;
 }
 
 export function saveLessonProgress(courseId: number, lessonId: number, progress: LessonProgress) {

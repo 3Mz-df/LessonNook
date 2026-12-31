@@ -9,8 +9,7 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.constraints.Positive;
 import org.springframework.core.io.Resource;
-import org.springframework.http.CacheControl;
-import org.springframework.http.MediaType;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -45,12 +44,8 @@ public class CatalogLessonController {
     public ResponseEntity<Resource> preview(@PathVariable("courseId") @Positive Long courseId,
                                             @PathVariable("lessonId") @Positive Long lessonId) {
         return courseLessonService.findPreviewVideo(courseId, lessonId)
-                .map(video -> ResponseEntity.ok()
-                        .cacheControl(CacheControl.noStore())
-                        .header("X-Content-Type-Options", "nosniff")
-                        .contentType(MediaType.valueOf("video/mp4"))
-                        .body(video))
-                .orElseGet(() -> ResponseEntity.notFound().cacheControl(CacheControl.noStore()).build());
+                .map(CourseVideoResponse::publicVideo)
+                .orElseGet(() -> CourseVideoResponse.unavailable(HttpStatus.NOT_FOUND));
     }
 
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
