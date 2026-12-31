@@ -1,0 +1,24 @@
+FROM maven:3.9-eclipse-temurin-17 AS build
+WORKDIR /src
+COPY pom.xml ./
+COPY eams-common/ eams-common/
+COPY eams-modules/ eams-modules/
+RUN mvn -B -ntp -pl eams-modules/eams-system,eams-modules/eams-course -am package
+
+FROM eclipse-temurin:17-jre AS runtime
+WORKDIR /app
+# 空卷会复制镜像里的子目录；预建可写的视频目录，应用仍用普通用户运行。
+RUN mkdir -p /app/data/videos && chown 10001:10001 /app/data/videos
+USER 10001:10001
+HEALTHCHECK --interval=5s --timeout=3s --start-period=30s --retries=12 \
+    CMD ["bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/$HEALTH_PORT"]
+ENTRYPOINT ["java", "-jar", "/app/service.jar"]
+
+FROM runtime AS system
+ENV HEALTH_PORT=8084
+COPY --from=build /src/eams-modules/eams-system/target/*-exec.jar /app/service.jar
+
+FROM runtime AS course
+ENV HEALTH_PORT=8085 \
+    EAMS_COURSE_VIDEO_DIR=/app/data/videos
+COPY --from=build /src/eams-modules/eams-course/target/*-exec.jar /app/service.jar

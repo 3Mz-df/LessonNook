@@ -1,0 +1,117 @@
+name: coursecreation
+
+x-image-labels: &labels
+  org.opencontainers.image.source: ${COURSECREATION_SOURCE:-https://github.com/3Mz-df/CourseCreation-CreatorTeachingPlatform}
+  org.opencontainers.image.licenses: MIT
+
+x-java: &java
+  restart: unless-stopped
+  init: true
+  environment:
+    SPRING_CONFIG_IMPORT: "configtree:/run/secrets/"
+    SPRING_DATASOURCE_URL: "jdbc:mysql://db:3306/eams?characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true"
+    SPRING_DATASOURCE_USERNAME: eams_app
+    SERVER_FORWARDHEADERSSTRATEGY: framework
+    SPRING_CLOUD_NACOS_DISCOVERY_ENABLED: "false"
+    SPRING_CLOUD_DISCOVERY_ENABLED: "false"
+    SPRING_CLOUD_SERVICEREGISTRY_AUTOREGISTRATION_ENABLED: "false"
+    SPRINGDOC_APIDOCS_ENABLED: "false"
+    SPRINGDOC_SWAGGERUI_ENABLED: "false"
+    KNIFE4J_ENABLE: "false"
+  secrets:
+    - source: db_password
+      target: spring.datasource.password
+    - source: jwt_secret
+      target: eams.jwt.secret
+  depends_on:
+    db:
+      condition: service_healthy
+    migrate:
+      condition: service_completed_successfully
+
+services:
+  db:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: eams
+      MYSQL_ROOT_PASSWORD_FILE: /run/secrets/mysql_root_password
+      # 迁移容器需要通过 Compose 内网以管理员身份连接。
+      MYSQL_ROOT_HOST: "%"
+    secrets:
+      - mysql_root_password
+    volumes:
+      - database:/var/lib/mysql
+    healthcheck:
+      # 官方镜像首次初始化的临时 MySQL 不监听 TCP。
+      test: [CMD, mysqladmin, --protocol=tcp, --host=127.0.0.1, ping, --silent]
+      interval: 5s
+      timeout: 4s
+      retries: 30
+      start_period: 20s
+
+  migrate:
+    image: ${COURSECREATION_IMAGE_PREFIX:-ghcr.io/3mz-df/coursecreation-creatorteachingplatform}-migrate:${COURSECREATION_VERSION:-dev}
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.migrate
+      labels: *labels
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+    secrets:
+      - mysql_root_password
+      - db_password
+
+  system:
+    <<: *java
+    image: ${COURSECREATION_IMAGE_PREFIX:-ghcr.io/3mz-df/coursecreation-creatorteachingplatform}-system:${COURSECREATION_VERSION:-dev}
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.backend
+      labels: *labels
+      target: system
+
+  course:
+    <<: *java
+    image: ${COURSECREATION_IMAGE_PREFIX:-ghcr.io/3mz-df/coursecreation-creatorteachingplatform}-course:${COURSECREATION_VERSION:-dev}
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.backend
+      labels: *labels
+      target: course
+    volumes:
+      - videos:/app/data
+
+  web:
+    image: ${COURSECREATION_IMAGE_PREFIX:-ghcr.io/3mz-df/coursecreation-creatorteachingplatform}-web:${COURSECREATION_VERSION:-dev}
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.web
+      labels: *labels
+    restart: unless-stopped
+    init: true
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${HTTP_PORT:-18080}:8080"
+    environment:
+      COURSECREATION_PUBLIC_SCHEME: "${COURSECREATION_PUBLIC_SCHEME:-http}"
+    depends_on:
+      system:
+        condition: service_healthy
+        restart: true
+      course:
+        condition: service_healthy
+        restart: true
+
+secrets:
+  mysql_root_password:
+    file: "${COURSECREATION_SECRET_DIR:-./secrets}/mysql-root-password"
+  db_password:
+    file: "${COURSECREATION_SECRET_DIR:-./secrets}/db-password"
+  jwt_secret:
+    file: "${COURSECREATION_SECRET_DIR:-./secrets}/jwt-secret"
+
+volumes:
+  database:
+  videos:

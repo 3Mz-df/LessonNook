@@ -9,7 +9,7 @@
 <p align="center">
   <a href="#产品预览">产品预览</a> ·
   <a href="docs/pilot.md">试用指南</a> ·
-  <a href="docs/deployment.md">单机部署</a> ·
+  <a href="docs/docker.md">Docker 部署</a> ·
   <a href="docs/development.md">本地开发</a> ·
   <a href="LICENSE">MIT</a>
 </p>
@@ -36,8 +36,17 @@
 
 ## 开始使用
 
+推荐用 [Docker 部署](docs/docker.md) 启动试用。从仓库根目录生成本地配置，再让 Compose 构建并运行：
+
+```sh
+python deploy/init-docker.py
+docker compose -f deploy/compose.yaml up -d --build --wait --wait-timeout 240
+```
+
+启动后打开 [本地登录页](http://127.0.0.1:18080/login)。首次安装、管理员开通和后续升级见 [Docker 部署文档](docs/docker.md)。
+
 - [本地开发](docs/development.md)：从空库启动、开通管理员、接口联调与发布验收。
-- [单机部署](docs/deployment.md)：从 GitHub 拉取源码，在服务器构建前后端，配置 MySQL 和 Nginx。
+- [不用 Docker 的源码部署](docs/deployment.md)：手动构建前后端，配置 MySQL 和 Nginx。
 - [试用指南](docs/pilot.md)：按创作者、学员和管理员的角色体验完整流程。
 - [备份与恢复](docs/recovery.md)：一起备份和恢复 MySQL 数据与课程视频。
 

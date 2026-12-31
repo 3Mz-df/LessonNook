@@ -34,3 +34,7 @@ build/
 
 ### Mac OS ###
 .DS_Store
+# Docker 私有部署配置
+/deploy/secrets/
+/deploy/.env
+__pycache__/

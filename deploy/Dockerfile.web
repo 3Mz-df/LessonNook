@@ -1,0 +1,25 @@
+FROM node:24-bookworm-slim AS build
+WORKDIR /src
+COPY eams-web/ ./
+RUN npm install -g pnpm@12.10.1 \
+    && pnpm install --frozen-lockfile \
+    && pnpm build --outDir /site/web
+
+FROM nginx:stable-alpine
+WORKDIR /site
+COPY --from=build /site/web/ /site/web/
+COPY deploy/nginx.conf /site/nginx.template
+COPY deploy/start-nginx.sh /site/start-nginx.sh
+# 沿用源码部署的路由规则，容器内改用服务名，日志交给 Docker。
+RUN mkdir -p /site/logs \
+    && sed -i 's/\r$//' /site/start-nginx.sh /site/nginx.template \
+    && sed -i \
+      -e 's/listen 127.0.0.1:8080;/listen 8080;/' \
+      -e 's|http://127.0.0.1:8084/|http://system:8084/|' \
+      -e 's|http://127.0.0.1:8085/|http://course:8085/|' \
+      -e 's|logs/nginx-error.log|/dev/stderr|' \
+      -e 's|logs/nginx-access.log|/dev/stdout|' /site/nginx.template
+HEALTHCHECK --interval=5s --timeout=3s --retries=8 \
+    CMD ["wget", "-q", "--spider", "http://127.0.0.1:8080/"]
+ENTRYPOINT ["sh", "/site/start-nginx.sh"]
+CMD []
