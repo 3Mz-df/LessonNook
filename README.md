@@ -55,7 +55,7 @@ docker compose -f deploy/compose.yaml up -d --build --wait --wait-timeout 240
 
 ## 参与贡献
 
-遇到问题或有改进建议，欢迎到 [GitHub Issues](https://github.com/3Mz-df/LessonNook/issues) 反馈。如果准备提 PR，可先按[本地开发文档](docs/development.md)验证改动，并在 PR 里写清楚自测结果。后续计划见[产品路线](docs/product-roadmap.md)。
+遇到问题或有改进建议，欢迎到 [GitHub Issues](https://github.com/3Mz-df/LessonNook/issues) 反馈。第一次参与贡献请先阅读[贡献指南](CONTRIBUTING.md)：里面说明如何选择 Issue、从 `main` 建立任务分支、按改动范围自测，以及怎样提交 PR。如果准备提 PR，可先按[本地开发文档](docs/development.md)验证改动，并在 PR 里写清楚自测结果。后续计划见[产品路线](docs/product-roadmap.md)。
 
 ## 许可证
 
